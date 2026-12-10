@@ -2,13 +2,22 @@
 extends Control
 
 const UI = preload("res://scripts/ui_kit.gd")
+const Ticket = preload("res://scripts/ticket.gd")
 const HelpdeskApp = preload("res://scripts/apps/helpdesk_app.gd")
 const AdminApp = preload("res://scripts/apps/admin_app.gd")
+const ChartsApp = preload("res://scripts/apps/charts_app.gd")
+
+const APP_NAMES := ["Helpdesk", "Workspace Admin", "Charts"]
+const MID_BUBBLE_TIME := 5.0
 
 const TASKBAR_H := 34.0
 
 var helpdesk: Control
 var admin: Control
+var charts: Control
+var mid_bubble: PanelContainer
+var _mid_label: Label
+var _mid_time := 0.0
 var _apps: Array[Control] = []
 var _tab_buttons: Array[Button] = []
 var _xp_label: Label
@@ -34,19 +43,22 @@ func _ready() -> void:
 
 	helpdesk = HelpdeskApp.new()
 	admin = AdminApp.new()
-	for app in [helpdesk, admin]:
+	charts = ChartsApp.new()
+	for app in [helpdesk, admin, charts]:
 		app.set_anchors_preset(PRESET_FULL_RECT)
 		app_area.add_child(app)
 		_apps.append(app)
-	helpdesk.open_admin_requested.connect(func(): show_app(1))
+	helpdesk.open_app_requested.connect(_on_open_app_requested)
 
 	_build_taskbar()
 	_build_toast()
+	_build_mid_bubble()
 	show_app(0)
 
 	Game.ticket_added.connect(_on_ticket_added)
 	Game.ticket_changed.connect(_on_ticket_changed)
 	Game.xp_changed.connect(func(_xp, _d): _refresh_taskbar())
+	Game.mid_said.connect(show_mid_message)
 	_refresh_taskbar()
 
 
@@ -57,6 +69,10 @@ func _process(delta: float) -> void:
 		_toast_time -= delta
 		_toast.modulate.a = clampf(_toast_time / 0.4, 0.0, 1.0)
 		_toast.visible = _toast_time > 0.0
+	if _mid_time > 0.0:
+		_mid_time -= delta
+		mid_bubble.modulate.a = clampf(_mid_time / 0.4, 0.0, 1.0)
+		mid_bubble.visible = _mid_time > 0.0
 
 
 func show_app(index: int) -> void:
@@ -88,7 +104,7 @@ func _build_taskbar() -> void:
 	row.add_child(logo)
 
 	var group := ButtonGroup.new()
-	for name in ["Helpdesk", "Workspace Admin"]:
+	for name in APP_NAMES:
 		var b := Button.new()
 		b.text = name
 		b.toggle_mode = true
@@ -141,12 +157,44 @@ func _on_ticket_added(t) -> void:
 	toast("New ticket #%d from %s" % [t.id, t.requester()])
 
 
+func show_mid_message(text: String) -> void:
+	_mid_label.text = text
+	mid_bubble.visible = true
+	mid_bubble.modulate.a = 1.0
+	_mid_time = MID_BUBBLE_TIME
+
+
+func _build_mid_bubble() -> void:
+	# Chat bubble from the Mid colleague, bottom-right above the taskbar.
+	mid_bubble = PanelContainer.new()
+	mid_bubble.visible = false
+	mid_bubble.mouse_filter = MOUSE_FILTER_IGNORE
+	mid_bubble.add_theme_stylebox_override("panel", UI.box(Color("#fff8e1"), 10, UI.ORANGE, 2, 10))
+	mid_bubble.custom_minimum_size = Vector2(320, 0)
+	var v := VBoxContainer.new()
+	v.mouse_filter = MOUSE_FILTER_IGNORE
+	v.add_child(UI.label(Game.MID_NAME, 13, UI.ORANGE))
+	_mid_label = UI.label("", 13)
+	_mid_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mid_label.custom_minimum_size = Vector2(300, 0)
+	v.add_child(_mid_label)
+	mid_bubble.add_child(v)
+	add_child(mid_bubble)
+	mid_bubble.resized.connect(func(): mid_bubble.position = Vector2(size.x - mid_bubble.size.x - 12, size.y - TASKBAR_H - mid_bubble.size.y - 12))
+
+
+func _on_open_app_requested(app_name: String) -> void:
+	if app_name == "charts":
+		show_app(2)
+	else:
+		show_app(1)
+
+
 func _on_ticket_changed(t) -> void:
 	_refresh_taskbar()
 	match t.status_text():
 		"Solved":
-			toast("Ticket #%d solved!  +%d XP" % [t.id, Game.XP_SOLVED], UI.GREEN)
+			if t.stars > 0:
+				toast("Ticket #%d solved  %s  %+d XP" % [t.id, Ticket.stars_text(t.stars), t.xp_result], UI.GREEN)
 		"Failed":
-			toast("Ticket #%d was not solved correctly.  %d XP" % [t.id, Game.XP_WRONG], UI.RED)
-		"Expired":
-			toast("Ticket #%d ran out of time.  %d XP" % [t.id, Game.XP_EXPIRED], UI.ORANGE)
+			toast("Ticket #%d failed.  %d XP" % [t.id, t.xp_result], UI.RED)

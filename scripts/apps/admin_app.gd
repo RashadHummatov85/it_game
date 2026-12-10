@@ -1,5 +1,5 @@
 ## Workspace Admin: a Google-Workspace-style console where the player
-## creates company accounts and chooses which bookmarks they get.
+## creates company accounts for new employees.
 extends Control
 
 const UI = preload("res://scripts/ui_kit.gd")
@@ -9,7 +9,6 @@ var first_edit: LineEdit
 var last_edit: LineEdit
 var user_edit: LineEdit
 var dept_option: OptionButton
-var bookmark_checks := {}  # app id -> CheckBox
 var create_btn: Button
 var _status: Label
 var _users: ItemList
@@ -88,18 +87,6 @@ func _build_form() -> Control:
 		dept_option.add_item(d)
 	grid.add_child(dept_option)
 
-	v.add_child(UI.label("Bookmarks saved in the user's browser", 14, UI.TEXT_MUTED))
-	var checks := GridContainer.new()
-	checks.columns = 2
-	checks.add_theme_constant_override("h_separation", 20)
-	for app_id in Company.APPS:
-		var cb := CheckBox.new()
-		cb.text = "★ " + Company.app_name(app_id)
-		cb.focus_mode = FOCUS_NONE
-		checks.add_child(cb)
-		bookmark_checks[app_id] = cb
-	v.add_child(checks)
-
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 8)
 	create_btn = UI.button("Create account")
@@ -151,22 +138,12 @@ func clear_form() -> void:
 	last_edit.text = ""
 	user_edit.text = ""
 	dept_option.select(0)
-	for cb in bookmark_checks.values():
-		cb.button_pressed = false
 	_status.text = ""
-
-
-func selected_bookmarks() -> Array:
-	var out := []
-	for app_id in bookmark_checks:
-		if bookmark_checks[app_id].button_pressed:
-			out.append(app_id)
-	return out
 
 
 func _on_create() -> void:
 	var dept := dept_option.get_item_text(dept_option.selected)
-	var err := Game.create_account(first_edit.text, last_edit.text, user_edit.text, dept, selected_bookmarks())
+	var err := Game.create_account(first_edit.text, last_edit.text, user_edit.text, dept)
 	if err.is_empty():
 		var email := "%s@%s" % [user_edit.text.strip_edges().to_lower(), Company.DOMAIN]
 		clear_form()
@@ -197,8 +174,7 @@ func _update_user_detail() -> void:
 	if a.is_empty():
 		_user_detail.text = "%d user(s). Select one to see details." % Game.accounts.size()
 	else:
-		var marks := Company.app_names(a["bookmarks"]) if not a["bookmarks"].is_empty() else "none"
-		_user_detail.text = "%s %s  ·  %s\nBookmarks: %s" % [a["first"], a["last"], a["department"], marks]
+		_user_detail.text = "%s %s  ·  %s" % [a["first"], a["last"], a["department"]]
 
 
 func _on_delete() -> void:

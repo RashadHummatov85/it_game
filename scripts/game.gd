@@ -1,5 +1,5 @@
 ## Global game state (autoload named "Game").
-## Owns the ticket queue, the accounts the player created, and XP.
+## Owns the ticket queue, the accounts and charts the player made, and XP.
 extends Node
 
 const Company = preload("res://scripts/company.gd")
@@ -8,17 +8,25 @@ const Ticket = preload("res://scripts/ticket.gd")
 signal ticket_added(ticket)
 signal ticket_changed(ticket)
 signal accounts_changed
+signal charts_changed
 signal xp_changed(xp: int, delta: int)
+signal mid_said(text: String)
 
-# --- Tuning (all times in seconds). Change these to make the game easier or harder. ---
-const FIRST_TICKET_DELAY := 5.0  # So you don't wait a full minute for the first one.
-const TICKET_INTERVAL_MIN := 60.0  # New ticket every 1-2 minutes.
-const TICKET_INTERVAL_MAX := 120.0
-const SOLVE_TIME_MIN := 120.0  # Each ticket must be solved within 2-3 minutes.
-const SOLVE_TIME_MAX := 180.0
-const XP_SOLVED := 10
-const XP_WRONG := -5
-const XP_EXPIRED := -5
+# --- Tuning (times in seconds). Change these to make the game easier or harder. ---
+const FIRST_TICKET_DELAY := 5.0
+const TICKET_INTERVAL := 50.0  # A new ticket every 50 s. The player never sees this timer.
+const MID_NAME := "Farid (Mid)"
+
+## Scoring per ticket type. The solve clock starts when the auto-reply is sent.
+##   five / four: solved within this many seconds = 5 / 4 stars.
+##   slower: the customer gives a random 1-3 stars.
+##   xp_per_star: XP for each star. wrong: XP for a wrong final reply.
+const SCORING := {
+	"account": {"five": 30.0, "four": 60.0, "xp_per_star": 2, "wrong": -5},
+	"chart": {"five": 45.0, "four": 90.0, "xp_per_star": 3, "wrong": -6},
+}
+
+const AUTO_REPLY := "Thanks for contacting IT support. We will solve your problem and get back to you."
 
 ## XP needed for each rank. Only "Junior" is playable for now; the others are just labels.
 const RANKS := [
@@ -28,8 +36,9 @@ const RANKS := [
 ]
 
 var xp := 0
-var tickets: Array = []  # Array of Ticket, newest last.
+var tickets: Array = []  # Array of Ticket, oldest first.
 var accounts: Array[Dictionary] = []
+var charts: Array[Dictionary] = []  # {"tag": String, "type": String}
 var running := true
 var next_ticket_in := FIRST_TICKET_DELAY
 var _next_id := 1001
@@ -42,34 +51,36 @@ func _process(delta: float) -> void:
 	if next_ticket_in <= 0.0:
 		spawn_ticket()
 	for t in tickets:
-		if t.is_open():
-			t.time_left -= delta
-			if t.time_left <= 0.0:
-				_expire(t)
+		if t.status == Ticket.Status.IN_PROGRESS:
+			t.elapsed += delta
 
 
 # ---------------------------------------------------------------- tickets
 
-func spawn_ticket():
-	next_ticket_in = randf_range(TICKET_INTERVAL_MIN, TICKET_INTERVAL_MAX)
+func spawn_ticket(kind := ""):
+	next_ticket_in = TICKET_INTERVAL
+	if kind.is_empty():
+		kind = ["account", "chart"].pick_random()
 	var t := Ticket.new()
 	t.id = _next_id
 	_next_id += 1
+	t.kind = kind
 	t.first_name = Company.FIRST_NAMES.pick_random()
 	t.last_name = Company.LAST_NAMES.pick_random()
 	t.department = Company.department_list().pick_random()
-	t.apps = ["mail"]
-	var extra: Array = Company.DEPARTMENTS[t.department].duplicate()
-	extra.shuffle()
-	for i in randi_range(1, mini(2, extra.size())):
-		t.apps.append(extra[i])
-	t.time_limit = randf_range(SOLVE_TIME_MIN, SOLVE_TIME_MAX)
-	t.time_left = t.time_limit
-	t.add_message(t.requester(), (
-		"Hello IT team,\n\nI'm %s and I just joined the %s team. "
-		+ "Could you please create my company account so I can access the apps we use? "
-		+ "I will need these saved as bookmarks:\n\n    %s\n\nThank you!"
-	) % [t.requester(), t.department, Company.app_names(t.apps)])
+	if kind == "chart":
+		t.chart_tag = Company.DATA_TAGS.keys().pick_random()
+		t.chart_type = Company.CHART_TYPES.pick_random()
+		t.add_message(t.requester(), (
+			"Hi IT team,\n\nI'm %s from %s. For my presentation I need a %s chart "
+			+ "made from the data tag below. Could you build it in the Charts app?\n\n"
+			+ "    Data tag: %s\n    Chart type: %s\n\nThanks!"
+		) % [t.requester(), t.department, t.chart_type.to_lower(), t.chart_tag, t.chart_type])
+	else:
+		t.add_message(t.requester(), (
+			"Hello IT team,\n\nI'm %s and I just joined the %s team. "
+			+ "Could you please create my company account so I can access the apps we use?\n\nThank you!"
+		) % [t.requester(), t.department])
 	tickets.append(t)
 	ticket_added.emit(t)
 	return t
@@ -83,8 +94,30 @@ func open_ticket_count() -> int:
 	return n
 
 
-## Returns a list of problems. An empty list means the ticket is solved correctly.
+func mark_opened(t) -> void:
+	if t.status == Ticket.Status.NEW:
+		t.status = Ticket.Status.WAITING
+		ticket_changed.emit(t)
+
+
+## Sends the standard auto-reply. This starts the hidden solve clock.
+func send_auto_reply(t) -> void:
+	if t.status != Ticket.Status.NEW and t.status != Ticket.Status.WAITING:
+		return
+	t.add_message("You", AUTO_REPLY)
+	t.status = Ticket.Status.IN_PROGRESS
+	t.elapsed = 0.0
+	ticket_changed.emit(t)
+
+
+## Returns a list of problems. An empty list means the work is correct.
 func check_ticket(t) -> Array[String]:
+	if t.kind == "chart":
+		return _check_chart(t)
+	return _check_account(t)
+
+
+func _check_account(t) -> Array[String]:
 	var problems: Array[String] = []
 	var account := find_account(t.expected_email())
 	if account.is_empty():
@@ -98,50 +131,73 @@ func check_ticket(t) -> Array[String]:
 		problems.append("My name on the account is spelled wrong.")
 	if account["department"] != t.department:
 		problems.append("My account says %s, but I work in %s." % [account["department"], t.department])
-	var missing: Array[String] = []
-	for app in t.apps:
-		if not account["bookmarks"].has(app):
-			missing.append(app)
-	var extra: Array[String] = []
-	for app in account["bookmarks"]:
-		if not t.apps.has(app):
-			extra.append(app)
-	if not missing.is_empty():
-		problems.append("I can't find these bookmarks: %s." % Company.app_names(missing))
-	if not extra.is_empty():
-		problems.append("I got bookmarks I shouldn't have access to: %s." % Company.app_names(extra))
 	return problems
 
 
-func resolve_ticket(t) -> bool:
-	if not t.is_open():
+func _check_chart(t) -> Array[String]:
+	var problems: Array[String] = []
+	var same_tag: Array = charts.filter(func(c): return c["tag"] == t.chart_tag)
+	if same_tag.is_empty():
+		problems.append("I don't see any chart made from %s." % t.chart_tag)
+	elif same_tag.filter(func(c): return c["type"] == t.chart_type).is_empty():
+		problems.append("The data is right, but I asked for a %s chart, not a %s chart." % [t.chart_type.to_lower(), same_tag[-1]["type"].to_lower()])
+	return problems
+
+
+## Final reply to the customer. Rated with stars by solve time if correct.
+func reply_to_customer(t) -> bool:
+	if t.status != Ticket.Status.IN_PROGRESS:
 		return false
+	var rules: Dictionary = SCORING[t.kind]
 	var problems := check_ticket(t)
-	t.add_message("You", "Hi %s, your account %s is ready. Your bookmarks are saved in the browser." % [t.first_name, t.expected_email()])
+	t.add_message("You", "Hi %s, it's done. Please check and let us know if anything is missing." % t.first_name)
 	if problems.is_empty():
 		t.status = Ticket.Status.SOLVED
-		t.add_message(t.requester(), "Everything works, thanks a lot!")
-		_add_xp(XP_SOLVED)
+		if t.elapsed <= rules["five"]:
+			t.stars = 5
+		elif t.elapsed <= rules["four"]:
+			t.stars = 4
+		else:
+			t.stars = randi_range(1, 3)
+		t.xp_result = 0 if t.reviewed else t.stars * rules["xp_per_star"]
+		t.add_message(t.requester(), "Works perfectly, thanks! My rating: %s" % Ticket.stars_text(t.stars))
 	else:
 		t.status = Ticket.Status.FAILED
-		t.add_message(t.requester(), "Hmm, something is wrong:\n- " + "\n- ".join(problems))
-		_add_xp(XP_WRONG)
+		t.stars = 1
+		t.xp_result = rules["wrong"]
+		t.add_message(t.requester(), "Hmm, something is wrong:\n- " + "\n- ".join(problems) + "\nMy rating: " + Ticket.stars_text(1))
+	_add_xp(t.xp_result)
 	ticket_changed.emit(t)
 	return problems.is_empty()
 
 
-func _expire(t) -> void:
-	t.time_left = 0.0
-	t.status = Ticket.Status.EXPIRED
-	t.add_message(t.requester(), "Nobody answered in time. I'm escalating this to your manager.")
-	_add_xp(XP_EXPIRED)
+## Ask a Mid colleague to double-check before replying. Safe, but the ticket then gives 0 XP.
+## If the work is correct, the Mid sends the final reply and closes the ticket.
+func request_mid_review(t) -> bool:
+	if t.status != Ticket.Status.IN_PROGRESS:
+		return false
+	t.reviewed = true
+	var problems := check_ticket(t)
+	var text: String
+	if problems.is_empty():
+		text = "Checked #%d, all good. I replied to the customer for you. (0 XP for reviewed tickets)" % t.id
+		t.add_message(MID_NAME, "Reviewed and sent to the customer.")
+		t.status = Ticket.Status.SOLVED
+		t.stars = 0
+		t.xp_result = 0
+		t.add_message(t.requester(), "Thanks, it works!")
+	else:
+		text = "#%d is not ready yet: %s Fix it and ask me again." % [t.id, " ".join(problems)]
+		t.add_message(MID_NAME, "Review notes: " + " ".join(problems))
+	mid_said.emit(text)
 	ticket_changed.emit(t)
+	return problems.is_empty()
 
 
 # ---------------------------------------------------------------- accounts
 
 ## Creates an account. Returns "" on success, or an error message for the form.
-func create_account(first: String, last: String, username: String, department: String, bookmarks: Array) -> String:
+func create_account(first: String, last: String, username: String, department: String) -> String:
 	first = first.strip_edges()
 	last = last.strip_edges()
 	username = username.strip_edges().to_lower()
@@ -154,16 +210,7 @@ func create_account(first: String, last: String, username: String, department: S
 	var email := "%s@%s" % [username, Company.DOMAIN]
 	if not find_account(email).is_empty():
 		return "%s already exists." % email
-	var typed: Array[String] = []
-	for b in bookmarks:
-		typed.append(b)
-	accounts.append({
-		"first": first,
-		"last": last,
-		"email": email,
-		"department": department,
-		"bookmarks": typed,
-	})
+	accounts.append({"first": first, "last": last, "email": email, "department": department})
 	accounts_changed.emit()
 	return ""
 
@@ -188,6 +235,18 @@ func _find_account_by_name(first: String, last: String) -> Dictionary:
 		if a["first"].to_lower() == first.to_lower() and a["last"].to_lower() == last.to_lower():
 			return a
 	return {}
+
+
+# ---------------------------------------------------------------- charts
+
+## Saves a chart. Returns "" on success, or an error message.
+func save_chart(tag: String, type: String) -> String:
+	tag = tag.strip_edges().to_upper()
+	if not Company.DATA_TAGS.has(tag):
+		return "Data tag \"%s\" not found." % tag
+	charts.append({"tag": tag, "type": type})
+	charts_changed.emit()
+	return ""
 
 
 # ---------------------------------------------------------------- XP
@@ -218,5 +277,6 @@ func reset() -> void:
 	xp = 0
 	tickets.clear()
 	accounts.clear()
+	charts.clear()
 	next_ticket_in = FIRST_TICKET_DELAY
 	_next_id = 1001

@@ -6,38 +6,42 @@ Target: Steam, built with Godot 4 (GodotSteam later for multiplayer and achievem
 
 Items marked **(guess)** are my assumptions, not decided yet.
 
-## Core loop (built in the first playable)
+## Core loop (built in the playable)
 
-1. A customer ticket arrives in the **Helpdesk** app every 1 to 2 minutes.
-2. Each ticket has a timer: it must be solved within 2 to 3 minutes.
-3. The player does the work in another in-game app, then presses **Resolve ticket**.
-4. The game checks the work. Correct = XP gained. Wrong or too late = XP lost.
+1. A customer ticket arrives in the **Helpdesk** app about every 50 seconds. The spawn timer is hidden.
+2. There is no deadline. The player opens a ticket and sends the standard **auto-reply**
+   ("we will solve your problem and get back to you"). That starts a hidden solve clock.
+3. The player does the work in another in-game app.
+4. The player then either **replies to the customer** (rated) or **asks a Mid to review** (safe, 0 XP).
 
-### First ticket type: account access
+### Rating (each ticket type has its own numbers, in `SCORING` in `scripts/game.gd`)
 
-> "I just joined the Finance team, please create my account so I can access the apps we use.
-> I need these bookmarks: Nimbus Mail, Payroll Portal."
+| Ticket | 5 stars | 4 stars | Slower | XP |
+|---|---|---|---|---|
+| Account request | under 30 s | under 60 s | random 1 to 3 stars **(guess)** | 2 per star **(guess)**, wrong -5 |
+| Chart request | under 45 s **(guess)** | under 90 s **(guess)** | random 1 to 3 stars | 3 per star **(guess)**, wrong -6 |
 
-The player opens **Workspace Admin** (a Google-Workspace-style admin console, with an original
-made-up brand "Nimbus") and creates the user:
+An info box explains these rules when the Helpdesk opens. XP never goes below 0.
+Ranks shown in the taskbar: Junior (0), Mid (100), Senior (300). For now the rank is only a label.
 
-- first name, last name
-- username `firstname.lastname` (login becomes `firstname.lastname@nimbus-corp.com`) **(guess: naming rule)**
-- department
-- exactly the requested bookmarks (missing or extra bookmarks are both mistakes) **(guess)**
+### Mid review
+- "Ask Mid to review" before the final reply. The Mid's comment appears as a chat bubble in the
+  bottom-right corner for 5 seconds, and in the ticket conversation.
+- If the work is right, the Mid sends the reply and closes the ticket. If not, the Mid says what is
+  wrong and the ticket stays open so you can fix it.
+- A reviewed ticket never fails from the review, but it gives **0 XP** even if you reply yourself later.
+  A wrong direct reply after a review can still fail **(guess)**.
 
-The customer replies in the ticket: "thanks, it works" or a list of what is wrong.
+### Ticket type: account request
+"I just joined the Finance team, please create my company account." Solve in **Workspace Admin**
+(Google-Workspace-style console, original brand "Nimbus"): first name, last name, username
+`firstname.lastname` (login `firstname.lastname@nimbus-corp.com`), department.
+Bookmarks were dropped for now (may come back later).
 
-### Scoring in the prototype (all guesses, easy to tune in `scripts/game.gd`)
-
-| Event | XP |
-|---|---|
-| Ticket solved correctly | +10 |
-| Ticket resolved but wrong | -5 (ticket closes as Failed, no retry) |
-| Ticket ran out of time | -5 |
-
-XP never goes below 0. Ranks shown in the taskbar: Junior (0), Mid (100), Senior (300).
-For now the rank is only a label; all gameplay is the Junior helpdesk role.
+### Ticket type: chart request
+"Please make a pie chart from data tag DEVICE_SHARE." Solve in **Charts**: type the data tag, choose
+Bar, Line or Pie, press Build chart. The chart is drawn from the company data.
+Wrong tag = "data tag not found". Wrong type = the customer complains on reply.
 
 ## Future scope (not built yet)
 
@@ -52,8 +56,8 @@ For now the rank is only a label; all gameplay is the Junior helpdesk role.
 - Reviewer approves (ticket done) or rejects (Junior loses XP/rank progress).
 
 ### Risky direct reply
-- If you are confident, you can **skip review and reply to the customer directly**.
-- Correct: **double XP**. Wrong: **double XP is deducted**.
+- Partly built: replying directly is rated with stars; Mid review is the safe 0 XP option.
+- Still open: whether a direct reply should also give double XP / double loss on top of the star rating.
 
 ### Multiplayer
 - Play solo, or with friends sharing roles (for example one Junior and one Mid reviewing).

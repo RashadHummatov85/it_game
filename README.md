@@ -16,16 +16,29 @@ The full vision (roles, review flow, multiplayer, XP rules) is in [docs/DESIGN.m
    in the `it_game` folder, then **Import & Edit**.
 4. Press **F5** (or the ▶ Play button in the top right).
 
-## How to solve a ticket
+## How to play
 
-1. Wait about 5 seconds for the first ticket (then a new one every 1 to 2 minutes).
-2. Read it in **Helpdesk**: who the person is, their department, and which bookmarks they need.
-3. Click **Open Workspace Admin**, fill in the new user (username = `firstname.lastname`),
-   choose the department, tick exactly the requested bookmarks, and click **Create account**.
-4. Go back to **Helpdesk** and click **Resolve ticket** before the timer runs out.
+A new ticket arrives about every 50 seconds (the first one after 5 seconds). There is no deadline,
+but you are rated on speed. A **Rating rules** box explains this when you start (reopen it with
+**? Rating rules** in the Helpdesk header).
 
-Correct: +10 XP. Wrong: -5 XP. Too late: -5 XP. Made a mistake? Delete the user in
-Workspace Admin and create it again before you resolve.
+1. Click a ticket in the **Helpdesk** queue and press **Send auto-reply**. Your hidden solve clock starts now.
+2. Do the work:
+   - **Account request**: open **Workspace Admin**, fill in first name, last name,
+     username `firstname.lastname` and department, then **Create account**.
+   - **Chart request**: open **Charts**, type the data tag from the ticket, pick the chart type
+     (Bar, Line or Pie) and press **Build chart**.
+3. Back in Helpdesk, either:
+   - **Reply to customer**: rated with stars by how fast you were. Wrong = the ticket fails and you lose XP.
+   - **Ask Mid to review**: your Mid colleague checks it (their comment pops up bottom right for 5 seconds).
+     It can't fail, but a reviewed ticket gives 0 XP.
+
+| Ticket | 5 stars | 4 stars | Slower | XP |
+|---|---|---|---|---|
+| Account request | under 30 s | under 60 s | customer picks 1 to 3 stars | 2 per star, wrong -5 |
+| Chart request | under 45 s | under 90 s | customer picks 1 to 3 stars | 3 per star, wrong -6 |
+
+Made a mistake before replying? Delete the user in Workspace Admin, or build the chart again.
 
 **Testing shortcut:** press **F2** to get a new ticket right away.
 
@@ -37,5 +50,5 @@ Workspace Admin and create it again before you resolve.
 | `scripts/game.gd` | Game state: tickets, accounts, XP. Tuning values at the top |
 | `scripts/desk_art.gd` | Desk, monitor, cactus drawn with shapes |
 | `scripts/screen_os.gd` | The computer inside the monitor (taskbar, app switching) |
-| `scripts/apps/` | The in-game apps: Helpdesk and Workspace Admin |
+| `scripts/apps/` | The in-game apps: Helpdesk, Workspace Admin and Charts |
 | `tests/smoke_test.tscn` | Automatic check: `godot --headless --path . res://tests/smoke_test.tscn` |

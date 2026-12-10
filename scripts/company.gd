@@ -5,26 +5,7 @@ extends RefCounted
 const NAME := "Nimbus Corp"
 const DOMAIN := "nimbus-corp.com"
 
-## Company apps that can be saved as bookmarks on a new account.
-## Key = id used in code, value = what the player sees.
-const APPS := {
-	"mail": {"name": "Nimbus Mail", "url": "mail.nimbus-corp.com"},
-	"crm": {"name": "ClientHub CRM", "url": "crm.nimbus-corp.com"},
-	"payroll": {"name": "Payroll Portal", "url": "payroll.nimbus-corp.com"},
-	"wiki": {"name": "Team Wiki", "url": "wiki.nimbus-corp.com"},
-	"tasks": {"name": "TaskBoard", "url": "tasks.nimbus-corp.com"},
-	"hr": {"name": "HR Portal", "url": "hr.nimbus-corp.com"},
-}
-
-## Which apps each department typically asks for (besides Mail, which everyone gets).
-const DEPARTMENTS := {
-	"Finance": ["payroll", "crm", "wiki"],
-	"Sales": ["crm", "tasks", "wiki"],
-	"Marketing": ["crm", "wiki", "tasks"],
-	"HR": ["hr", "payroll", "wiki"],
-	"Engineering": ["tasks", "wiki"],
-	"Support": ["crm", "tasks", "wiki"],
-}
+const DEPARTMENTS := ["Finance", "Sales", "Marketing", "HR", "Engineering", "Support"]
 
 const FIRST_NAMES := [
 	"Aysel", "Elvin", "Nigar", "Tural", "Leyla", "Kamran", "Sevinj", "Rauf",
@@ -36,16 +17,18 @@ const LAST_NAMES := [
 ]
 
 
-static func app_name(app_id: String) -> String:
-	return APPS[app_id]["name"]
+## Data tags customers can ask to chart. Tag name -> title, labels, values.
+const DATA_TAGS := {
+	"SALES_Q3_REGIONS": {"title": "Q3 sales by region (k AZN)", "labels": ["Baku", "Ganja", "Sumgait", "Shaki", "Lankaran"], "values": [420, 180, 150, 90, 70]},
+	"TICKETS_PER_MONTH": {"title": "Support tickets per month", "labels": ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], "values": [310, 280, 350, 400, 370, 330]},
+	"WEB_VISITS_WEEK": {"title": "Website visits this week (k)", "labels": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], "values": [12, 15, 14, 18, 21, 9, 7]},
+	"BUDGET_BY_DEPT": {"title": "Budget by department (%)", "labels": ["Sales", "Eng", "Marketing", "HR", "Finance"], "values": [30, 35, 15, 8, 12]},
+	"NEW_CLIENTS_2026": {"title": "New clients per quarter", "labels": ["Q1", "Q2", "Q3", "Q4"], "values": [24, 31, 38, 45]},
+	"DEVICE_SHARE": {"title": "Devices used by customers (%)", "labels": ["Windows", "macOS", "Android", "iOS", "Linux"], "values": [41, 18, 22, 15, 4]},
+}
 
-
-static func app_names(app_ids: Array) -> String:
-	var names: Array[String] = []
-	for id in app_ids:
-		names.append(app_name(id))
-	return ", ".join(names)
+const CHART_TYPES := ["Bar", "Line", "Pie"]
 
 
 static func department_list() -> Array:
-	return DEPARTMENTS.keys()
+	return DEPARTMENTS

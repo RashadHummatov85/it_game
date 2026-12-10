@@ -3,19 +3,23 @@ extends RefCounted
 
 const Company = preload("res://scripts/company.gd")
 
-enum Status { OPEN, SOLVED, FAILED, EXPIRED }
+## NEW: nobody opened it yet. WAITING: opened, auto-reply not sent.
+## IN_PROGRESS: auto-reply sent, the hidden solve clock is running.
+enum Status { NEW, WAITING, IN_PROGRESS, SOLVED, FAILED }
 
 var id := 0
-var kind := "account_access"  # Only ticket type for now.
+var kind := "account"  # "account" or "chart"
 var first_name := ""
 var last_name := ""
 var department := ""
-var apps: Array[String] = []  # App ids the customer asked for.
-var time_limit := 150.0  # Seconds the player has to solve it.
-var time_left := 150.0
-var status := Status.OPEN
+var chart_tag := ""  # chart tickets only
+var chart_type := ""  # chart tickets only
+var status := Status.NEW
+var elapsed := 0.0  # Seconds since the auto-reply. Hidden from the player until the end.
+var reviewed := false  # True once a Mid reviewed it: the ticket then gives 0 XP.
+var stars := 0  # Customer rating, 1-5, set when solved.
+var xp_result := 0
 var conversation: Array[Dictionary] = []  # {"from": String, "text": String}
-var unread := true
 
 
 func requester() -> String:
@@ -23,7 +27,14 @@ func requester() -> String:
 
 
 func subject() -> String:
-	return "Access request: %s" % requester()
+	match kind:
+		"chart":
+			return "%s chart for %s" % [chart_type, chart_tag]
+	return "Account request: %s" % requester()
+
+
+func kind_name() -> String:
+	return "Chart request" if kind == "chart" else "Account request"
 
 
 func expected_email() -> String:
@@ -31,24 +42,30 @@ func expected_email() -> String:
 
 
 func is_open() -> bool:
-	return status == Status.OPEN
+	return status in [Status.NEW, Status.WAITING, Status.IN_PROGRESS]
 
 
 func status_text() -> String:
 	match status:
-		Status.OPEN:
-			return "Open"
+		Status.NEW:
+			return "New"
+		Status.WAITING:
+			return "Waiting for auto-reply"
+		Status.IN_PROGRESS:
+			return "In progress" + (" (reviewed)" if reviewed else "")
 		Status.SOLVED:
 			return "Solved"
 		Status.FAILED:
 			return "Failed"
-		Status.EXPIRED:
-			return "Expired"
 	return "?"
 
 
 func add_message(from: String, text: String) -> void:
 	conversation.append({"from": from, "text": text})
+
+
+static func stars_text(n: int) -> String:
+	return "★".repeat(n) + "☆".repeat(5 - n)
 
 
 static func format_time(seconds: float) -> String:

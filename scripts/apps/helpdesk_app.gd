@@ -4,21 +4,24 @@ extends Control
 const UI = preload("res://scripts/ui_kit.gd")
 const Ticket = preload("res://scripts/ticket.gd")
 
-signal open_admin_requested
+## Asks the screen to switch app: "admin" or "charts".
+signal open_app_requested(app_name: String)
 
 var _list: ItemList
 var _empty_label: Label
 var _detail: VBoxContainer
 var _subject: Label
 var _meta: Label
-var _timer: Label
+var _badge: Label
 var _conversation: RichTextLabel
-var _resolve_btn: Button
-var _admin_btn: Button
 var _hint: Label
+var auto_reply_btn: Button
+var open_tool_btn: Button
+var mid_btn: Button
+var reply_btn: Button
+var rules_box: Control
 var _shown: Array = []  # Tickets in list order.
 var _selected = null
-var _refresh_acc := 0.0
 
 
 func _ready() -> void:
@@ -29,8 +32,16 @@ func _ready() -> void:
 
 	# App header bar.
 	var header := PanelContainer.new()
-	header.add_theme_stylebox_override("panel", UI.box(UI.BLUE, 0, Color.TRANSPARENT, 0, 8))
-	header.add_child(UI.label("Helpdesk  ·  Customer tickets", 16, Color.WHITE))
+	header.add_theme_stylebox_override("panel", UI.box(UI.BLUE, 0, Color.TRANSPARENT, 0, 6))
+	var hrow := HBoxContainer.new()
+	var title := UI.label("Helpdesk  ·  Customer tickets", 16, Color.WHITE)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	hrow.add_child(title)
+	var rules_btn := UI.button("? Rating rules", true)
+	rules_btn.add_theme_font_size_override("font_size", 12)
+	rules_btn.pressed.connect(func(): rules_box.visible = true)
+	hrow.add_child(rules_btn)
+	header.add_child(hrow)
 	root.add_child(header)
 
 	var body := HBoxContainer.new()
@@ -72,8 +83,8 @@ func _ready() -> void:
 	_subject.size_flags_horizontal = SIZE_EXPAND_FILL
 	_subject.clip_text = true
 	top.add_child(_subject)
-	_timer = UI.label("", 17)
-	top.add_child(_timer)
+	_badge = UI.label("", 15)
+	top.add_child(_badge)
 	_detail.add_child(top)
 
 	_meta = UI.label("", 13, UI.TEXT_MUTED)
@@ -88,42 +99,80 @@ func _ready() -> void:
 	_conversation.add_theme_font_size_override("bold_font_size", 14)
 	_detail.add_child(_conversation)
 
-	_hint = UI.label("Create the account in Workspace Admin, then press Resolve.", 12, UI.TEXT_MUTED)
+	_hint = UI.label("", 12, UI.TEXT_MUTED)
 	_detail.add_child(_hint)
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 8)
-	_admin_btn = UI.button("Open Workspace Admin", true)
-	_admin_btn.pressed.connect(func(): open_admin_requested.emit())
-	buttons.add_child(_admin_btn)
-	_resolve_btn = UI.button("Resolve ticket")
-	_resolve_btn.pressed.connect(_on_resolve)
-	buttons.add_child(_resolve_btn)
+	auto_reply_btn = UI.button("Send auto-reply")
+	auto_reply_btn.pressed.connect(func(): Game.send_auto_reply(_selected))
+	buttons.add_child(auto_reply_btn)
+	open_tool_btn = UI.button("Open app", true)
+	open_tool_btn.pressed.connect(func(): open_app_requested.emit("charts" if _selected.kind == "chart" else "admin"))
+	buttons.add_child(open_tool_btn)
+	mid_btn = UI.button("Ask Mid to review", true)
+	mid_btn.pressed.connect(func(): Game.request_mid_review(_selected))
+	buttons.add_child(mid_btn)
+	reply_btn = UI.button("Reply to customer")
+	reply_btn.pressed.connect(func(): Game.reply_to_customer(_selected))
+	buttons.add_child(reply_btn)
 	_detail.add_child(buttons)
+
+	_build_rules_box()
 
 	Game.ticket_added.connect(func(_t): _rebuild_list())
 	Game.ticket_changed.connect(func(_t): _rebuild_list())
 	_rebuild_list()
 
 
-func _process(delta: float) -> void:
-	_refresh_acc -= delta
-	if _refresh_acc <= 0.0:
-		_refresh_acc = 0.25
-		_update_list_texts()
-		_update_timer()
+func _build_rules_box() -> void:
+	rules_box = ColorRect.new()
+	rules_box.color = Color(0, 0, 0, 0.45)
+	rules_box.set_anchors_preset(PRESET_FULL_RECT)
+	add_child(rules_box)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(PRESET_FULL_RECT)
+	rules_box.add_child(center)
+	var card := UI.card()
+	card.custom_minimum_size = Vector2(560, 0)
+	center.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	card.add_child(v)
+	v.add_child(UI.label("Welcome to the Helpdesk, Junior!", 18))
+	var text := RichTextLabel.new()
+	text.bbcode_enabled = true
+	text.fit_content = true
+	text.add_theme_font_size_override("normal_font_size", 14)
+	text.add_theme_font_size_override("bold_font_size", 14)
+	var a: Dictionary = Game.SCORING["account"]
+	var c: Dictionary = Game.SCORING["chart"]
+	text.text = (
+		"Open a ticket and press [b]Send auto-reply[/b]. Your solve time starts then.\n\n"
+		+ "[b]Account request[/b] (Workspace Admin)\n"
+		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
+		+ "[b]Chart request[/b] (Charts)\n"
+		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
+		+ "Wrong reply: the ticket fails and you lose XP.\n"
+		+ "Not sure? [b]Ask Mid to review[/b]: it can't fail, but the ticket gives 0 XP."
+	) % [a["five"], a["four"], a["xp_per_star"], c["five"], c["four"], c["xp_per_star"]]
+	v.add_child(text)
+	var ok := UI.button("Got it")
+	ok.size_flags_horizontal = SIZE_SHRINK_END
+	ok.pressed.connect(func(): rules_box.visible = false)
+	v.add_child(ok)
 
 
 func select_ticket(t) -> void:
 	_selected = t
 	if t != null:
-		t.unread = false
+		Game.mark_opened(t)
 	_rebuild_list()
 
 
 func _rebuild_list() -> void:
-	# Open tickets first (most urgent on top), then finished ones (newest first).
+	# Open tickets first (oldest on top), then finished ones (newest first).
 	var open: Array = []
 	var closed: Array = []
 	for t in Game.tickets:
@@ -131,30 +180,24 @@ func _rebuild_list() -> void:
 			open.append(t)
 		else:
 			closed.append(t)
-	open.sort_custom(func(a, b): return a.time_left < b.time_left)
 	closed.reverse()
 	_shown = open + closed
-	if _selected == null and not open.is_empty():
-		_selected = open[0]
-		_selected.unread = false
 
 	_list.clear()
 	for t in _shown:
-		_list.add_item("")
-	_update_list_texts()
+		var line := "%s#%d  %s  ·  " % ["● " if t.status == Ticket.Status.NEW else "", t.id, t.requester()]
+		if t.is_open():
+			line += "Chart" if t.kind == "chart" else "Account"
+		elif t.status == Ticket.Status.SOLVED and t.stars > 0:
+			line += Ticket.stars_text(t.stars)
+		else:
+			line += t.status_text()
+		var i := _list.add_item(line)
+		_list.set_item_custom_fg_color(i, _status_color(t))
 	var idx := _shown.find(_selected)
 	if idx >= 0:
 		_list.select(idx)
 	_show_detail()
-
-
-func _update_list_texts() -> void:
-	for i in _shown.size():
-		var t = _shown[i]
-		var line := "%s#%d  %s  ·  " % ["● " if t.unread else "", t.id, t.requester()]
-		line += Ticket.format_time(t.time_left) if t.is_open() else t.status_text()
-		_list.set_item_text(i, line)
-		_list.set_item_custom_fg_color(i, _status_color(t))
 
 
 func _show_detail() -> void:
@@ -164,28 +207,41 @@ func _show_detail() -> void:
 	if t == null:
 		return
 	_subject.text = "#%d  %s" % [t.id, t.subject()]
-	_meta.text = "From: %s   ·   Department: %s   ·   Status: %s" % [t.requester(), t.department, t.status_text()]
+	_meta.text = "%s   ·   From: %s   ·   Department: %s   ·   %s" % [t.kind_name(), t.requester(), t.department, t.status_text()]
 	_conversation.clear()
 	for m in t.conversation:
 		var who: String = m["from"]
-		var color := "#1a73e8" if who == "You" else "#202124"
+		var color := "#1a73e8" if who == "You" else ("#e37400" if who == Game.MID_NAME else "#202124")
 		_conversation.append_text("[b][color=%s]%s[/color][/b]\n" % [color, who])
 		_conversation.append_text("%s\n\n" % m["text"])
-	_resolve_btn.disabled = not t.is_open()
+
+	var waiting: bool = t.status == Ticket.Status.NEW or t.status == Ticket.Status.WAITING
+	var working: bool = t.status == Ticket.Status.IN_PROGRESS
+	auto_reply_btn.visible = waiting
+	open_tool_btn.visible = working
+	mid_btn.visible = working
+	reply_btn.visible = working
+	open_tool_btn.text = "Open Charts" if t.kind == "chart" else "Open Workspace Admin"
 	_hint.visible = t.is_open()
-	_update_timer()
-
-
-func _update_timer() -> void:
-	if _selected == null:
-		return
-	var t = _selected
-	if t.is_open():
-		_timer.text = "⏱ " + Ticket.format_time(t.time_left)
-		_timer.add_theme_color_override("font_color", UI.RED if t.time_left < 30.0 else UI.TEXT)
+	if waiting:
+		_hint.text = "Send the auto-reply to start working on this ticket."
+	elif t.kind == "chart":
+		_hint.text = "Build the chart in Charts, then reply to the customer."
 	else:
-		_timer.text = t.status_text()
-		_timer.add_theme_color_override("font_color", _status_color(t))
+		_hint.text = "Create the account in Workspace Admin, then reply to the customer."
+
+	if t.status == Ticket.Status.SOLVED:
+		var rating := Ticket.stars_text(t.stars) if t.stars > 0 else "Reviewed by Mid"
+		_badge.text = "%s   %s XP   (%s)" % [rating, _signed(t.xp_result), Ticket.format_time(t.elapsed)]
+	elif t.status == Ticket.Status.FAILED:
+		_badge.text = "Failed   %s XP" % _signed(t.xp_result)
+	else:
+		_badge.text = ""
+	_badge.add_theme_color_override("font_color", _status_color(t))
+
+
+func _signed(n: int) -> String:
+	return "+%d" % n if n > 0 else str(n)
 
 
 func _status_color(t) -> Color:
@@ -194,15 +250,10 @@ func _status_color(t) -> Color:
 			return UI.GREEN
 		Ticket.Status.FAILED:
 			return UI.RED
-		Ticket.Status.EXPIRED:
-			return UI.ORANGE
-	return UI.RED if t.time_left < 30.0 else UI.TEXT
+		Ticket.Status.NEW:
+			return UI.BLUE
+	return UI.TEXT
 
 
 func _on_item_selected(index: int) -> void:
 	select_ticket(_shown[index])
-
-
-func _on_resolve() -> void:
-	if _selected != null:
-		Game.resolve_ticket(_selected)

@@ -1,5 +1,5 @@
 ## Headless smoke test. Run from the project folder:
-##   godot --headless res://tests/smoke_test.tscn
+##   godot --headless --path . res://tests/smoke_test.tscn
 ## Exits with code 0 when everything passes, 1 otherwise.
 extends Node
 
@@ -13,58 +13,103 @@ func _ready() -> void:
 	var main: Control = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	await get_tree().process_frame
+	var screen = main.screen
+	var hd = screen.helpdesk
 
-	# 1. A correct account solves the ticket and gives XP.
+	# 1. Account ticket through the UI: open, auto-reply, create account, reply fast = 5 stars.
 	Game.reset()
-	var t = Game.spawn_ticket()
-	_check(Game.open_ticket_count() == 1, "ticket spawned")
-	_check(t.time_left >= 120.0 and t.time_left <= 180.0, "time limit is 2-3 minutes")
-	var admin = main.screen.admin
+	var t = Game.spawn_ticket("account")
+	_check(t.status == Ticket.Status.NEW, "new ticket is NEW")
+	hd.select_ticket(t)
+	_check(t.status == Ticket.Status.WAITING, "opening marks it WAITING")
+	_check(hd.auto_reply_btn.visible and not hd.reply_btn.visible, "only auto-reply before starting")
+	hd.auto_reply_btn.pressed.emit()
+	_check(t.status == Ticket.Status.IN_PROGRESS, "auto-reply starts the ticket")
+	var admin = screen.admin
 	admin.first_edit.text = t.first_name
 	admin.last_edit.text = t.last_name
 	admin.user_edit.text = "%s.%s" % [t.first_name.to_lower(), t.last_name.to_lower()]
 	for i in admin.dept_option.item_count:
 		if admin.dept_option.get_item_text(i) == t.department:
 			admin.dept_option.select(i)
-	for app_id in t.apps:
-		admin.bookmark_checks[app_id].button_pressed = true
 	admin.create_btn.pressed.emit()
 	_check(Game.accounts.size() == 1, "account created via form")
-	_check(Game.check_ticket(t).is_empty(), "no problems: %s" % [Game.check_ticket(t)])
-	main.screen.helpdesk._resolve_btn.pressed.emit()
-	_check(t.status == Ticket.Status.SOLVED, "ticket solved")
-	_check(Game.xp == Game.XP_SOLVED, "xp gained")
+	t.elapsed = 10.0
+	hd.reply_btn.pressed.emit()
+	_check(t.status == Ticket.Status.SOLVED and t.stars == 5, "fast reply = 5 stars")
+	_check(Game.xp == 10, "5 stars x 2 XP = 10 (got %d)" % Game.xp)
 
-	# 2. Missing bookmark fails and costs XP.
-	var t2 = Game.spawn_ticket()
-	t2.first_name = "Test"
-	t2.last_name = "User"
-	Game.create_account("Test", "User", "test.user", t2.department, ["mail"])
-	t2.apps.assign(["mail", "crm"])
-	var problems = Game.check_ticket(t2)
-	_check(problems.size() == 1, "one problem for missing bookmark: %s" % [problems])
-	Game.resolve_ticket(t2)
-	_check(t2.status == Ticket.Status.FAILED, "ticket failed")
-	_check(Game.xp == Game.XP_SOLVED + Game.XP_WRONG, "xp lost")
+	# 2. 4 stars under a minute, 1-3 stars when slow.
+	var t2 = Game.spawn_ticket("account")
+	Game.send_auto_reply(t2)
+	Game.create_account(t2.first_name, t2.last_name, t2.expected_email().get_slice("@", 0), t2.department)
+	t2.elapsed = 45.0
+	Game.reply_to_customer(t2)
+	_check(t2.stars == 4, "45 s = 4 stars")
+	var t3 = Game.spawn_ticket("account")
+	t3.first_name = "Slow"
+	t3.last_name = "Poke"
+	Game.send_auto_reply(t3)
+	Game.create_account("Slow", "Poke", "slow.poke", t3.department)
+	t3.elapsed = 200.0
+	Game.reply_to_customer(t3)
+	_check(t3.stars >= 1 and t3.stars <= 3, "slow = 1-3 stars")
 
-	# 3. Wrong email is reported.
-	var t3 = Game.spawn_ticket()
-	t3.first_name = "Leyla"
-	t3.last_name = "Rossi"
-	Game.create_account("Leyla", "Rossi", "lrossi", t3.department, t3.apps)
-	_check(Game.check_ticket(t3).size() == 1, "wrong email detected")
+	# 3. Wrong reply fails and costs XP.
+	var t4 = Game.spawn_ticket("account")
+	t4.first_name = "No"
+	t4.last_name = "Account"
+	Game.send_auto_reply(t4)
+	var before: int = Game.xp
+	Game.reply_to_customer(t4)
+	_check(t4.status == Ticket.Status.FAILED, "missing account fails")
+	_check(Game.xp == maxi(0, before - 5), "wrong reply costs 5 XP")
 
-	# 4. Timer expiry.
-	var t4 = Game.spawn_ticket()
+	# 4. Mid review: wrong work stays open, correct work closes with 0 XP.
+	var t5 = Game.spawn_ticket("chart")
+	Game.send_auto_reply(t5)
+	var said := []
+	Game.mid_said.connect(func(text): said.append(text))
+	before = Game.xp
+	Game.request_mid_review(t5)
+	_check(t5.is_open() and t5.reviewed, "Mid review of wrong work keeps ticket open")
+	_check(said.size() == 1, "Mid said something")
+	_check(screen.mid_bubble.visible, "Mid bubble shown")
+	var charts_app = screen.charts
+	charts_app.tag_edit.text = t5.chart_tag.to_lower()
+	charts_app.select_type("Pie" if t5.chart_type != "Pie" else "Bar")
+	charts_app.build_btn.pressed.emit()
+	_check(Game.check_ticket(t5).size() == 1, "wrong chart type detected")
+	charts_app.select_type(t5.chart_type)
+	charts_app.build_btn.pressed.emit()
+	Game.request_mid_review(t5)
+	_check(t5.status == Ticket.Status.SOLVED and Game.xp == before, "Mid-approved ticket solved for 0 XP")
+
+	# 5. Chart ticket answered directly.
+	var t6 = Game.spawn_ticket("chart")
+	Game.send_auto_reply(t6)
+	Game.save_chart(t6.chart_tag, t6.chart_type)
+	t6.elapsed = 20.0
+	before = Game.xp
+	Game.reply_to_customer(t6)
+	_check(t6.stars == 5 and Game.xp == before + 15, "chart 5 stars = 15 XP")
+	_check(Game.save_chart("NOPE", "Bar") != "", "unknown tag rejected")
+
+	# 6. Solve clock only runs after auto-reply; spawn interval.
+	var t7 = Game.spawn_ticket("account")
+	_check(Game.next_ticket_in == Game.TICKET_INTERVAL, "next ticket in 50 s")
 	Game.running = true
-	t4.time_left = 0.01
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(t7.elapsed == 0.0, "clock not running before auto-reply")
+	Game.send_auto_reply(t7)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	Game.running = false
-	_check(t4.status == Ticket.Status.EXPIRED, "ticket expired")
+	_check(t7.elapsed > 0.0, "clock runs after auto-reply")
 
-	# 5. Duplicate account rejected, XP never below zero.
-	_check(Game.create_account("Leyla", "Rossi", "lrossi", "HR", []) != "", "duplicate rejected")
+	# 7. Duplicate account rejected, XP never below zero.
+	_check(Game.create_account("Slow", "Poke", "slow.poke", "HR") != "", "duplicate rejected")
 	Game.xp = 0
 	Game._add_xp(-5)
 	_check(Game.xp == 0, "xp clamps at zero")
