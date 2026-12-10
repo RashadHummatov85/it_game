@@ -36,6 +36,7 @@ const MARKET_ITEMS := {
 const SCORING := {
 	"account": {"five": 30.0, "four": 60.0, "xp_per_star": 2, "wrong": -5},
 	"chart": {"five": 45.0, "four": 90.0, "xp_per_star": 3, "wrong": -6},
+	"flow": {"five": 60.0, "four": 120.0, "xp_per_star": 4, "wrong": -8},
 }
 
 const AUTO_REPLY := "Thanks for contacting IT support. We will solve your problem and get back to you."
@@ -50,7 +51,8 @@ const RANKS := [
 var xp := 0
 var tickets: Array = []  # Array of Ticket, oldest first.
 var accounts: Array[Dictionary] = []
-var charts: Array[Dictionary] = []  # {"tag": String, "type": String}
+var charts: Array[Dictionary] = []  # {"source", "tag", "type", "period"}
+var flows: Array[Dictionary] = []  # Deployed flows: {"nodes": [{id, type, label}], "edges": [[from, to]]}
 var money_cents := 0.0
 var owned_items: Array[String] = []
 var placed_items: Array[String] = []  # Owned items currently on the desk.
@@ -86,7 +88,7 @@ func _process(delta: float) -> void:
 func spawn_ticket(kind := ""):
 	next_ticket_in = TICKET_INTERVAL
 	if kind.is_empty():
-		kind = ["account", "chart"].pick_random()
+		kind = ["account", "chart", "flow"].pick_random()
 	var t := Ticket.new()
 	t.id = _next_id
 	_next_id += 1
@@ -94,7 +96,12 @@ func spawn_ticket(kind := ""):
 	t.first_name = Company.FIRST_NAMES.pick_random()
 	t.last_name = Company.LAST_NAMES.pick_random()
 	t.department = Company.department_list().pick_random()
-	if kind == "chart":
+	if kind == "flow":
+		t.flow_scenario = randi() % Company.FLOW_SCENARIOS.size()
+		var sc: Dictionary = Company.FLOW_SCENARIOS[t.flow_scenario]
+		t.department = sc["department"]
+		t.add_message(t.requester(), "Hi IT team,\n\nI'm %s from %s. %s\n\nPlease build and deploy it in Flow Studio. Thanks!" % [t.requester(), t.department, sc["text"]])
+	elif kind == "chart":
 		var st := Company.random_source_tag()
 		t.chart_source = st[0]
 		t.chart_tag = st[1]
@@ -151,6 +158,8 @@ func send_auto_reply(t) -> void:
 func check_ticket(t) -> Array[String]:
 	if t.kind == "chart":
 		return _check_chart(t)
+	if t.kind == "flow":
+		return _check_flow(t)
 	return _check_account(t)
 
 
@@ -192,6 +201,68 @@ func _check_chart(t) -> Array[String]:
 		var got: String = "the default period" if last["period"] == "Default" else "the last " + last["period"]
 		problems.append("The chart shows %s, but I needed %s." % [got, wanted])
 	return problems
+
+
+func _check_flow(t) -> Array[String]:
+	var problems: Array[String] = []
+	var chains: Array = Company.FLOW_SCENARIOS[t.flow_scenario]["chains"]
+	if flows.is_empty():
+		problems.append("I don't see any deployed flow. Did you press Deploy?")
+		return problems
+	for f in flows:
+		if chains.all(func(chain): return _flow_has_chain(f, chain)):
+			return problems
+	# Explain what is missing in the most recent flow.
+	var last: Dictionary = flows[-1]
+	for chain in chains:
+		if not _flow_has_chain(last, chain):
+			var steps: Array[String] = []
+			for step in chain:
+				steps.append(Company.flow_step_text(step))
+			problems.append("The flow doesn't do this part: %s." % " → ".join(steps))
+	return problems
+
+
+func _flow_has_chain(f: Dictionary, chain: Array) -> bool:
+	for n in f["nodes"]:
+		if _flow_node_matches(n, chain[0]) and _flow_follow(f, n["id"], chain, 1):
+			return true
+	return false
+
+
+func _flow_follow(f: Dictionary, node_id: int, chain: Array, i: int) -> bool:
+	if i >= chain.size():
+		return true
+	for e in f["edges"]:
+		if e[0] != node_id:
+			continue
+		for n in f["nodes"]:
+			if n["id"] == e[1] and _flow_node_matches(n, chain[i]) and _flow_follow(f, n["id"], chain, i + 1):
+				return true
+	return false
+
+
+func _flow_node_matches(n: Dictionary, step: Array) -> bool:
+	if n["type"] != step[0]:
+		return false
+	return step[1] == "" or String(n["label"]).strip_edges().to_lower() == String(step[1]).to_lower()
+
+
+## Saves (deploys) a flow from Flow Studio. Returns "" on success, or an error message.
+func deploy_flow(nodes: Array, edges: Array) -> String:
+	if nodes.is_empty():
+		return "The canvas is empty. Drag blocks from the left onto it."
+	if edges.is_empty():
+		return "Connect the blocks first: drag from a block's right dot to another block."
+	for n in nodes:
+		var need: String = Company.FLOW_BLOCKS[n["type"]]["label"]
+		if need != "" and String(n["label"]).strip_edges().is_empty():
+			return "%s block needs a %s name. Click it and type the name below." % [Company.FLOW_BLOCKS[n["type"]]["name"], need]
+	var copy_nodes: Array = []
+	for n in nodes:
+		copy_nodes.append({"id": n["id"], "type": n["type"], "label": String(n["label"]).strip_edges()})
+	flows.append({"nodes": copy_nodes, "edges": edges.duplicate(true)})
+	return ""
 
 
 ## Final reply to the customer. Rated with stars by solve time if correct.
@@ -401,6 +472,7 @@ func reset() -> void:
 	tickets.clear()
 	accounts.clear()
 	charts.clear()
+	flows.clear()
 	money_cents = 0.0
 	owned_items.clear()
 	placed_items.clear()

@@ -3,11 +3,23 @@
 A 2D game about working in IT application support, made with **Godot 4**.
 You start as a junior helpdesk agent and solve customer tickets on the computer at your desk.
 
-![Helpdesk app](docs/screenshots/helpdesk.png)
+![Desktop](docs/screenshots/desktop.png)
+![Flow Studio](docs/screenshots/flow.png)
 
 The full vision (roles, review flow, multiplayer, XP rules) is in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## How to play
+
+The game starts on the in-game **desktop**. Click an icon to open an app. Switching apps
+(Alt+Tab would leave the game, so the game has its own keys):
+
+| Key | Does |
+|---|---|
+| F1 / F2 / F3 / F4 / F5 | Helpdesk / Workspace Admin / Charts / Flow Studio / Market |
+| Ctrl+Tab (Ctrl+Shift+Tab) | Next (previous) open app, with a small switcher popup |
+| Esc | Back to the desktop |
+
+You can also click the apps in the taskbar, or the – and × buttons on each window.
 
 A new ticket arrives about every 50 seconds (the first one after 5 seconds). There is no deadline,
 but you are rated on speed. A **Rating rules** box explains this when you start (reopen it with
@@ -23,6 +35,10 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
      (customer says "Source: petrolink, Data tag: HBO14OIL_IMPORT", you type `petrolink/HBO14OIL_IMPORT`).
      Pick the chart type (10 kinds) and the period (8 periods, or **Default** when the customer
      didn't mention one), then press **Build chart**.
+   - **Data flow request**: open **Flow Studio**. Drag blocks (18 kinds: sources, a trigger,
+     processing steps, destinations) from the left onto the canvas, connect them by dragging from a
+     block's right dot to the next block, click source/destination blocks and type their name
+     (e.g. `petrolink`, `Finance`), then press **Deploy flow**. Right-click deletes a block or a connection.
 4. Back in Helpdesk, either:
    - **Ask Mid to review** (safe): Farid checks it (his message pops up at the top of the monitor for
      5 seconds). If it's right, he sends it and you get the normal star XP. If not, fix it and try again.
@@ -32,6 +48,7 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
 |---|---|---|---|---|
 | Account request | under 30 s | under 60 s | customer picks 1 to 3 stars | 2 per star, wrong -5 (x1.25 on direct reply) |
 | Chart request | under 45 s | under 90 s | customer picks 1 to 3 stars | 3 per star, wrong -6 (x1.25 on direct reply) |
+| Data flow request | under 60 s | under 120 s | customer picks 1 to 3 stars | 4 per star, wrong -8 (x1.25 on direct reply) |
 
 The big XP bar in the taskbar fills up when you earn XP. You also earn **0.5 cent per minute** played.
 Spend it in the **Market** app on desk accessories (the first one is a sleeping cat). Click an
@@ -40,7 +57,7 @@ accessory on the desk to put it away; place it again from the Market.
 **Music:** calm background music plays on a loop. Use **Music** in the taskbar to mute it and the slider for volume.
 To add tracks, see [audio/music/LICENSES.md](audio/music/LICENSES.md) (CC0 / public domain only).
 
-**Testing shortcut:** press **F2** to get a new ticket right away.
+**Testing shortcut:** press **F9** to get a new ticket right away.
 
 ## Project layout
 
@@ -50,7 +67,7 @@ To add tracks, see [audio/music/LICENSES.md](audio/music/LICENSES.md) (CC0 / pub
 | `scripts/game.gd` | Game state: tickets, accounts, XP. Tuning values at the top |
 | `scripts/desk_art.gd` | Desk, monitor, cactus drawn with shapes |
 | `scripts/screen_os.gd` | The computer inside the monitor (taskbar, app switching) |
-| `scripts/apps/` | The in-game apps: Helpdesk, Workspace Admin, Charts and Market |
+| `scripts/apps/` | The in-game apps: Helpdesk, Workspace Admin, Charts, Flow Studio and Market |
 | `scripts/accessories/` | Desk accessories (drawn in code) |
 | `audio/music/` | Background music and its licenses |
 | `tools/make_music.py` | Script that generated the music |

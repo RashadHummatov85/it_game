@@ -37,6 +37,6 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Debug shortcut for testing: F2 sends a new ticket right away.
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
+	# Debug shortcut for testing: F9 sends a new ticket right away.
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F9:
 		Game.spawn_ticket()

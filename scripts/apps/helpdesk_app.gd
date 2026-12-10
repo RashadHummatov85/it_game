@@ -113,7 +113,7 @@ func _ready() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 8)
 	open_tool_btn = UI.button("Open app", true)
-	open_tool_btn.pressed.connect(func(): open_app_requested.emit("charts" if _selected.kind == "chart" else "admin"))
+	open_tool_btn.pressed.connect(func(): open_app_requested.emit({"chart": "charts", "flow": "flows"}.get(_selected.kind, "admin")))
 	buttons.add_child(open_tool_btn)
 	mid_btn = UI.button("Ask Mid to review", true)
 	mid_btn.pressed.connect(func(): Game.request_mid_review(_selected))
@@ -172,6 +172,7 @@ func _build_rules_box() -> void:
 	scroll.add_child(text)
 	var a: Dictionary = Game.SCORING["account"]
 	var c: Dictionary = Game.SCORING["chart"]
+	var f: Dictionary = Game.SCORING["flow"]
 	text.text = (
 		"A new ticket shows an [b]Auto-reply[/b] button in the queue. Press it within [b]%d seconds[/b], or that ticket's XP is halved.\n"
 		+ "Your solve time starts when you [b]open[/b] the ticket.\n\n"
@@ -179,11 +180,14 @@ func _build_rules_box() -> void:
 		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
 		+ "[b]Chart request[/b] (Charts)\n"
 		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
+		+ "[b]Data flow request[/b] (Flow Studio)\n"
+		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
 		+ "[b]Ask Mid to review[/b]: safe. If it's right, Farid sends it and you get the normal XP. If not, he tells you what to fix.\n"
 		+ "[b]Reply to customer[/b] yourself: risky. Right = [b]%sx XP[/b]. Wrong = the ticket fails and you lose %sx XP.\n\n"
-		+ "You also earn %s for every minute you play. Spend it in the [b]Market[/b]."
+		+ "You also earn %s for every minute you play. Spend it in the [b]Market[/b].\n\n"
+		+ "[b]Switching apps[/b]: click the icons on the desktop or the taskbar, or use [b]F1-F5[/b], [b]Ctrl+Tab[/b] to flip between open apps, and [b]Esc[/b] for the desktop."
 	) % [Game.AUTO_REPLY_LIMIT, a["five"], a["four"], a["xp_per_star"], c["five"], c["four"], c["xp_per_star"],
-		Game.DIRECT_REPLY_MULTIPLIER, Game.DIRECT_REPLY_MULTIPLIER, Game.format_money(Game.CENTS_PER_MINUTE)]
+		f["five"], f["four"], f["xp_per_star"], Game.DIRECT_REPLY_MULTIPLIER, Game.DIRECT_REPLY_MULTIPLIER, Game.format_money(Game.CENTS_PER_MINUTE)]
 	var ok := UI.button("OK, let's start")
 	ok.add_theme_font_size_override("font_size", 17)
 	ok.size_flags_horizontal = SIZE_SHRINK_END
@@ -253,7 +257,7 @@ func _row_text(t) -> String:
 	if t.is_open():
 		if Game.can_auto_reply(t):
 			return line.trim_suffix("  ·  ")  # Leave room for the auto-reply button.
-		line += "Chart" if t.kind == "chart" else "Account"
+		line += {"chart": "Chart", "flow": "Flow"}.get(t.kind, "Account")
 	elif t.status == Ticket.Status.SOLVED:
 		line += Ticket.stars_text(t.stars)
 	else:
@@ -300,12 +304,14 @@ func _show_detail() -> void:
 	open_tool_btn.visible = working
 	mid_btn.visible = working
 	reply_btn.visible = working
-	open_tool_btn.text = "Open Charts" if t.kind == "chart" else "Open Workspace Admin"
+	open_tool_btn.text = {"chart": "Open Charts", "flow": "Open Flow Studio"}.get(t.kind, "Open Workspace Admin")
 	_hint.visible = t.is_open()
 	if t.auto_reply_missed and t.is_open():
 		_hint.text = "No auto-reply in time: XP from this ticket is halved."
 	elif t.kind == "chart":
 		_hint.text = "Build the chart in Charts, then reply to the customer."
+	elif t.kind == "flow":
+		_hint.text = "Build and deploy the flow in Flow Studio, then reply to the customer."
 	else:
 		_hint.text = "Create the account in Workspace Admin, then reply to the customer."
 

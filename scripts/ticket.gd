@@ -15,6 +15,7 @@ var chart_source := ""  # chart tickets only, e.g. "petrolink"
 var chart_tag := ""  # chart tickets only, e.g. "HBO14OIL_IMPORT"
 var chart_type := ""  # chart tickets only
 var chart_period := ""  # chart tickets only; "Default" when the customer didn't say
+var flow_scenario := -1  # flow tickets only: index in Company.FLOW_SCENARIOS
 var status := Status.NEW
 var elapsed := 0.0  # Seconds since the ticket was opened. Hidden from the player until the end.
 var age := 0.0  # Seconds since the ticket arrived.
@@ -34,6 +35,8 @@ func subject() -> String:
 	match kind:
 		"chart":
 			return "%s chart for %s" % [chart_type, chart_tag]
+		"flow":
+			return "Data flow: " + Company.FLOW_SCENARIOS[flow_scenario]["title"]
 	return "Account request: %s" % requester()
 
 
@@ -42,7 +45,12 @@ func full_tag() -> String:
 
 
 func kind_name() -> String:
-	return "Chart request" if kind == "chart" else "Account request"
+	match kind:
+		"chart":
+			return "Chart request"
+		"flow":
+			return "Data flow request"
+	return "Account request"
 
 
 func expected_email() -> String:

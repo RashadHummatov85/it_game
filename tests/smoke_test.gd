@@ -163,6 +163,61 @@ func _ready() -> void:
 	market.buy_buttons["cat"].pressed.emit()
 	_check(Game.placed_items.has("cat"), "placed the cat again from the Market")
 
+	# 9. Desktop and app switching.
+	screen.show_desktop()
+	_check(screen.desktop.visible and screen.current_app == "", "desktop shown")
+	screen._icons["charts"].pressed.emit()
+	_check(screen.current_app == "charts", "desktop icon opens Charts")
+	var f1 := InputEventKey.new()
+	f1.keycode = KEY_F1
+	f1.pressed = true
+	screen._input(f1)
+	_check(screen.current_app == "helpdesk", "F1 opens Helpdesk")
+	var ctab := InputEventKey.new()
+	ctab.keycode = KEY_TAB
+	ctab.ctrl_pressed = true
+	ctab.pressed = true
+	screen._input(ctab)
+	_check(screen.current_app == "", "Ctrl+Tab cycles (to desktop after the last open app)")
+	screen._input(ctab)
+	_check(screen.current_app == "charts", "Ctrl+Tab cycles to the first open app")
+	screen.close_app("charts")
+	_check(not screen.open_apps.has("charts") and screen.desktop.visible, "closing an app")
+
+	# 10. Flow tickets: every scenario can be solved, and a wrong flow is caught.
+	var flow_app = screen.flows
+	for i in Company.FLOW_SCENARIOS.size():
+		var ft = Game.spawn_ticket("flow")
+		ft.flow_scenario = i
+		Game.mark_opened(ft)
+		flow_app.canvas.clear_all()
+		var made := {}
+		for chain in Company.FLOW_SCENARIOS[i]["chains"]:
+			var prev = null
+			for step in chain:
+				var key: String = step[0] + "|" + step[1]
+				if not made.has(key):
+					made[key] = flow_app.add_block_at_free_spot(step[0])
+					flow_app.canvas.set_label(made[key], step[1].to_upper())
+				if prev != null:
+					flow_app.canvas.connect_blocks(prev, made[key])
+				prev = made[key]
+		if i == 0:
+			Game.flows.clear()
+			var wrong_edges: Array = flow_app.canvas.edges.slice(0, 1)
+			Game.deploy_flow(flow_app.canvas.nodes, wrong_edges)
+			_check(Game.check_ticket(ft).size() == 1, "half-connected flow is wrong")
+		flow_app.deploy_btn.pressed.emit()
+		_check(Game.check_ticket(ft).is_empty(), "flow scenario %d solvable: %s" % [i, Game.check_ticket(ft)])
+	_check(Company.FLOW_BLOCKS.size() >= 15, "at least 15 flow blocks")
+	_check(Game.deploy_flow([], []) != "", "empty flow rejected")
+	flow_app.canvas.clear_all()
+	var lone = flow_app.add_block_at_free_spot("database")
+	var lake = flow_app.add_block_at_free_spot("datalake")
+	_check(not flow_app.canvas.connect_blocks(lake, lone), "can't connect out of a destination")
+	flow_app.canvas.connect_blocks(lone, lake)
+	_check(Game.deploy_flow(flow_app.canvas.nodes, flow_app.canvas.edges) != "", "unnamed source rejected")
+
 	# 8. Duplicate account rejected, XP never below zero.
 	_check(Game.create_account("Slow", "Poke", "slow.poke", "HR") != "", "duplicate rejected")
 	Game.xp = 0

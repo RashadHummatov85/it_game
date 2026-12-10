@@ -108,5 +108,91 @@ static func random_source_tag() -> Array:
 	return [source, tag]
 
 
+## Blocks for the Flow Studio app. "label": what the player must type on the block
+## ("source" = data source name, "department" = who receives it, "" = nothing).
+const FLOW_BLOCKS := {
+	"database": {"name": "Database", "group": "Sources", "label": "source"},
+	"api": {"name": "API", "group": "Sources", "label": "source"},
+	"csv": {"name": "CSV File", "group": "Sources", "label": "source"},
+	"sensor": {"name": "IoT Sensor", "group": "Sources", "label": "source"},
+	"webhook": {"name": "Webhook", "group": "Sources", "label": "source"},
+	"schedule": {"name": "Schedule", "group": "Triggers", "label": ""},
+	"extract": {"name": "Extract", "group": "Processing", "label": ""},
+	"filter": {"name": "Filter", "group": "Processing", "label": ""},
+	"transform": {"name": "Transform", "group": "Processing", "label": ""},
+	"join": {"name": "Join", "group": "Processing", "label": ""},
+	"aggregate": {"name": "Aggregate", "group": "Processing", "label": ""},
+	"anonymize": {"name": "Anonymize", "group": "Processing", "label": ""},
+	"validate": {"name": "Validate", "group": "Processing", "label": ""},
+	"datalake": {"name": "Data Lake", "group": "Destinations", "label": "department"},
+	"dashboard": {"name": "Dashboard", "group": "Destinations", "label": "department"},
+	"email": {"name": "Email Report", "group": "Destinations", "label": "department"},
+	"alert": {"name": "Alert", "group": "Destinations", "label": "department"},
+	"archive": {"name": "Archive", "group": "Destinations", "label": ""},
+}
+
+const FLOW_GROUP_COLORS := {
+	"Sources": Color("#1a73e8"),
+	"Triggers": Color("#a142f4"),
+	"Processing": Color("#e37400"),
+	"Destinations": Color("#188038"),
+}
+
+## Flow ticket scenarios. Each chain is a path of blocks that must be connected in this order:
+## [block id, required label ("" = any)]. All chains must exist in one deployed flow.
+const FLOW_SCENARIOS := [
+	{
+		"title": "Oil imports to the data lake", "department": "Finance",
+		"text": "We need the oil import numbers in our data lake. Please build a flow that takes the data from the [b]petrolink[/b] database, [b]extracts[/b] it and loads it into the [b]Finance data lake[/b].",
+		"chains": [[["database", "petrolink"], ["extract", ""], ["datalake", "Finance"]]],
+	},
+	{
+		"title": "Daily leads email", "department": "Sales",
+		"text": "Every morning I want an email with a summary of new leads. On a [b]schedule[/b], read the [b]nimbuscrm API[/b], [b]aggregate[/b] the leads and send an [b]email report to Sales[/b].",
+		"chains": [[["schedule", ""], ["api", "nimbuscrm"], ["aggregate", ""], ["email", "Sales"]]],
+	},
+	{
+		"title": "Shipped orders dashboard", "department": "Support",
+		"text": "Our team gets a [b]CSV file[/b] from [b]warehub[/b] with all orders. Please [b]filter[/b] it to only shipped orders and show it on the [b]Support dashboard[/b].",
+		"chains": [[["csv", "warehub"], ["filter", ""], ["dashboard", "Support"]]],
+	},
+	{
+		"title": "Employee data without personal info", "department": "HR",
+		"text": "HR needs employee data from the [b]hrcore[/b] database in the [b]HR data lake[/b], but personal information must be hidden first ([b]anonymize[/b] it!).",
+		"chains": [[["database", "hrcore"], ["anonymize", ""], ["datalake", "HR"]]],
+	},
+	{
+		"title": "Server room temperature alert", "department": "Engineering",
+		"text": "The [b]IoT sensors[/b] in the [b]serverroom[/b] send temperatures. [b]Filter[/b] for readings that are too hot and send an [b]alert to Engineering[/b].",
+		"chains": [[["sensor", "serverroom"], ["filter", ""], ["alert", "Engineering"]]],
+	},
+	{
+		"title": "Deals and invoices together", "department": "Finance",
+		"text": "Please [b]join[/b] the deals from the [b]nimbuscrm API[/b] with the invoices in the [b]finops[/b] database, and show the result on the [b]Finance dashboard[/b]. (Both sources go into the same Join block.)",
+		"chains": [[["api", "nimbuscrm"], ["join", ""]], [["database", "finops"], ["join", ""]], [["join", ""], ["dashboard", "Finance"]]],
+	},
+	{
+		"title": "Website events to the data lake", "department": "Marketing",
+		"text": "The [b]webstat[/b] [b]webhook[/b] sends us website events. They must be [b]validated[/b], then [b]transformed[/b] to our format, and stored in the [b]Marketing data lake[/b].",
+		"chains": [[["webhook", "webstat"], ["validate", ""], ["transform", ""], ["datalake", "Marketing"]]],
+	},
+	{
+		"title": "Archive old tickets", "department": "Support",
+		"text": "Our ticket database is getting full. On a [b]schedule[/b], take the old tickets from the [b]helpdesk[/b] database and move them to the [b]archive[/b].",
+		"chains": [[["schedule", ""], ["database", "helpdesk"], ["archive", ""]]],
+	},
+	{
+		"title": "Ad campaign report", "department": "Marketing",
+		"text": "Our ad partner sends a [b]CSV file[/b] from [b]adsync[/b]. Please [b]extract[/b] the numbers, [b]aggregate[/b] them per campaign and put them on the [b]Marketing dashboard[/b].",
+		"chains": [[["csv", "adsync"], ["extract", ""], ["aggregate", ""], ["dashboard", "Marketing"]]],
+	},
+]
+
+
+static func flow_step_text(step: Array) -> String:
+	var name: String = FLOW_BLOCKS[step[0]]["name"]
+	return name if step[1] == "" else "%s (%s)" % [name, step[1]]
+
+
 static func department_list() -> Array:
 	return DEPARTMENTS

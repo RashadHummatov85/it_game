@@ -1,4 +1,10 @@
-## The "operating system" inside the monitor: app area, taskbar, toasts.
+## The "operating system" inside the monitor: desktop with app icons, app windows,
+## taskbar, quick app switching, toasts and the Mid chat bubble.
+##
+## Switching apps without Alt+Tab (which would leave the game):
+##   F1-F5        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market
+##   Ctrl+Tab     next open app (Ctrl+Shift+Tab: previous)
+##   Esc          back to the desktop
 extends Control
 
 const UI = preload("res://scripts/ui_kit.gd")
@@ -6,19 +12,37 @@ const Ticket = preload("res://scripts/ticket.gd")
 const HelpdeskApp = preload("res://scripts/apps/helpdesk_app.gd")
 const AdminApp = preload("res://scripts/apps/admin_app.gd")
 const ChartsApp = preload("res://scripts/apps/charts_app.gd")
+const FlowApp = preload("res://scripts/apps/flow_app.gd")
 const MarketApp = preload("res://scripts/apps/market_app.gd")
 const XpBar = preload("res://scripts/xp_bar.gd")
+const DesktopIcon = preload("res://scripts/desktop_icon.gd")
 
-const APP_NAMES := ["Helpdesk", "Workspace Admin", "Charts", "Market"]
+## App id -> name, hotkey and icon look. Order = F1..F5.
+const APPS := [
+	{"id": "helpdesk", "name": "Helpdesk", "key": KEY_F1, "color": Color("#1a73e8"), "glyph": "?"},
+	{"id": "admin", "name": "Workspace Admin", "key": KEY_F2, "color": Color("#ea4335"), "glyph": "@"},
+	{"id": "charts", "name": "Charts", "key": KEY_F3, "color": Color("#188038"), "glyph": "%"},
+	{"id": "flows", "name": "Flow Studio", "key": KEY_F4, "color": Color("#e37400"), "glyph": ">"},
+	{"id": "market", "name": "Market", "key": KEY_F5, "color": Color("#a142f4"), "glyph": "$"},
+]
 const MID_BUBBLE_TIME := 5.0
-
 const TASKBAR_H := 40.0
+const WINDOW_BAR_H := 26.0
 
 var helpdesk: Control
 var admin: Control
 var charts: Control
+var flows: Control
 var market: Control
 var xp_bar: Control
+var desktop: Control
+var current_app := ""  # "" = desktop
+var open_apps: Array[String] = []  # In the order they were opened (taskbar order).
+var _windows := {}  # id -> window Control (frame + app)
+var _app_nodes := {}  # id -> app Control
+var _icons := {}  # id -> DesktopIcon
+var _task_row: HBoxContainer
+var _task_buttons := {}  # id -> Button
 var _money_label: Label
 var music_btn: Button
 var volume_slider: HSlider
@@ -26,42 +50,46 @@ var _music: Node
 var mid_bubble: PanelContainer
 var _mid_label: Label
 var _mid_time := 0.0
-var _apps: Array[Control] = []
-var _tab_buttons: Array[Button] = []
 var _clock_label: Label
 var _toast: PanelContainer
 var _toast_label: Label
 var _toast_time := 0.0
+var _switcher: PanelContainer
+var _switcher_label: RichTextLabel
+var _switcher_time := 0.0
 
 
 func _ready() -> void:
 	clip_contents = true
 	theme = UI.make_screen_theme()
 
-	var bg := ColorRect.new()
-	bg.color = UI.BG
-	bg.set_anchors_preset(PRESET_FULL_RECT)
-	add_child(bg)
-
 	var app_area := Control.new()
 	app_area.set_anchors_preset(PRESET_FULL_RECT)
 	app_area.offset_bottom = -TASKBAR_H
 	add_child(app_area)
 
+	_build_desktop(app_area)
+
 	helpdesk = HelpdeskApp.new()
 	admin = AdminApp.new()
 	charts = ChartsApp.new()
+	flows = FlowApp.new()
 	market = MarketApp.new()
-	for app in [helpdesk, admin, charts, market]:
-		app.set_anchors_preset(PRESET_FULL_RECT)
-		app_area.add_child(app)
-		_apps.append(app)
-	helpdesk.open_app_requested.connect(_on_open_app_requested)
+	var nodes := [helpdesk, admin, charts, flows, market]
+	for i in APPS.size():
+		var info: Dictionary = APPS[i]
+		_app_nodes[info["id"]] = nodes[i]
+		var win := _make_window(info, nodes[i])
+		win.visible = false
+		app_area.add_child(win)
+		_windows[info["id"]] = win
+	helpdesk.open_app_requested.connect(open_app)
 
 	_build_taskbar()
 	_build_toast()
 	_build_mid_bubble()
-	show_app(0)
+	_build_switcher()
+	show_desktop()
 
 	Game.ticket_added.connect(_on_ticket_added)
 	Game.ticket_changed.connect(_on_ticket_changed)
@@ -82,12 +110,187 @@ func _process(delta: float) -> void:
 		_mid_time -= delta
 		mid_bubble.modulate.a = clampf(_mid_time / 0.4, 0.0, 1.0)
 		mid_bubble.visible = _mid_time > 0.0
+	if _switcher_time > 0.0:
+		_switcher_time -= delta
+		_switcher.visible = _switcher_time > 0.0
 
 
-func show_app(index: int) -> void:
-	for i in _apps.size():
-		_apps[i].visible = i == index
-		_tab_buttons[i].button_pressed = i == index
+# ------------------------------------------------------------------ windows
+
+func open_app(id: String) -> void:
+	if not _windows.has(id):
+		return
+	if not open_apps.has(id):
+		open_apps.append(id)
+	current_app = id
+	for k in _windows:
+		_windows[k].visible = k == id
+	desktop.visible = false
+	_refresh_taskbar()
+
+
+func show_desktop() -> void:
+	current_app = ""
+	for k in _windows:
+		_windows[k].visible = false
+	desktop.visible = true
+	_refresh_taskbar()
+
+
+func minimize_app(id: String) -> void:
+	if current_app == id:
+		show_desktop()
+
+
+func close_app(id: String) -> void:
+	open_apps.erase(id)
+	if current_app == id:
+		show_desktop()
+	else:
+		_refresh_taskbar()
+
+
+## Ctrl+Tab style switching between open apps (and the desktop).
+func cycle_apps(step: int) -> void:
+	var order: Array[String] = [""]
+	order.append_array(open_apps)
+	var i := order.find(current_app)
+	var next: String = order[(i + step + order.size()) % order.size()]
+	if next == "":
+		show_desktop()
+	else:
+		open_app(next)
+	_show_switcher(order)
+
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var k := event as InputEventKey
+	if k.keycode == KEY_TAB and k.ctrl_pressed:
+		cycle_apps(-1 if k.shift_pressed else 1)
+		get_viewport().set_input_as_handled()
+		return
+	if k.keycode == KEY_ESCAPE and current_app != "":
+		show_desktop()
+		get_viewport().set_input_as_handled()
+		return
+	for info in APPS:
+		if k.keycode == info["key"] and not k.ctrl_pressed and not k.alt_pressed:
+			open_app(info["id"])
+			get_viewport().set_input_as_handled()
+			return
+
+
+func _make_window(info: Dictionary, app: Control) -> Control:
+	var win := VBoxContainer.new()
+	win.set_anchors_preset(PRESET_FULL_RECT)
+	win.add_theme_constant_override("separation", 0)
+	var bar := PanelContainer.new()
+	bar.custom_minimum_size = Vector2(0, WINDOW_BAR_H)
+	bar.add_theme_stylebox_override("panel", UI.box(Color("#dee1e6"), 0, Color.TRANSPARENT, 0, 2))
+	var row := HBoxContainer.new()
+	bar.add_child(row)
+	var title := UI.label("  %s   (F%d)" % [info["name"], APPS.find(info) + 1], 12, UI.TEXT_MUTED)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(title)
+	for spec in [["–", "Minimize (Esc)", func(): minimize_app(info["id"])], ["×", "Close", func(): close_app(info["id"])]]:
+		var b := UI.button(spec[0], true)
+		b.tooltip_text = spec[1]
+		b.custom_minimum_size = Vector2(30, 0)
+		b.add_theme_font_size_override("font_size", 13)
+		b.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 3, Color.TRANSPARENT, 0, 1))
+		b.add_theme_stylebox_override("hover", UI.box(Color("#ea4335") if spec[0] == "×" else Color("#c8cbd0"), 3, Color.TRANSPARENT, 0, 1))
+		b.add_theme_color_override("font_color", UI.TEXT)
+		b.add_theme_color_override("font_hover_color", UI.TEXT)
+		b.pressed.connect(spec[2])
+		row.add_child(b)
+	win.add_child(bar)
+	var holder := Control.new()
+	holder.size_flags_vertical = SIZE_EXPAND_FILL
+	holder.clip_contents = true
+	var bg := ColorRect.new()
+	bg.color = UI.BG
+	bg.set_anchors_preset(PRESET_FULL_RECT)
+	holder.add_child(bg)
+	app.set_anchors_preset(PRESET_FULL_RECT)
+	holder.add_child(app)
+	win.add_child(holder)
+	return win
+
+
+func _build_desktop(parent: Control) -> void:
+	desktop = Control.new()
+	desktop.set_anchors_preset(PRESET_FULL_RECT)
+	parent.add_child(desktop)
+	var wall := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color("#1e3c72"))
+	grad.set_color(1, Color("#2a9d8f"))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill_from = Vector2(0, 0)
+	tex.fill_to = Vector2(1, 1)
+	wall.texture = tex
+	wall.stretch_mode = TextureRect.STRETCH_SCALE
+	wall.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	wall.set_anchors_preset(PRESET_FULL_RECT)
+	desktop.add_child(wall)
+	var brand := UI.label("Nimbus Corp  ·  IT Support", 26, Color(1, 1, 1, 0.25))
+	brand.position = Vector2(590, 14)
+	desktop.add_child(brand)
+	var hint := UI.label("Click an icon to open an app.   F1-F5: open apps   Ctrl+Tab: switch   Esc: desktop", 12, Color(1, 1, 1, 0.7))
+	hint.position = Vector2(16, 450)
+	desktop.add_child(hint)
+	var grid := GridContainer.new()
+	grid.columns = 1
+	grid.position = Vector2(16, 14)
+	grid.add_theme_constant_override("v_separation", 6)
+	desktop.add_child(grid)
+	for i in APPS.size():
+		var info: Dictionary = APPS[i]
+		var icon := DesktopIcon.new()
+		icon.setup(info["name"], info["color"], info["glyph"], "F%d" % (i + 1))
+		var id: String = info["id"]
+		icon.pressed.connect(func(): open_app(id))
+		grid.add_child(icon)
+		_icons[id] = icon
+
+
+func _build_switcher() -> void:
+	_switcher = PanelContainer.new()
+	_switcher.visible = false
+	_switcher.mouse_filter = MOUSE_FILTER_IGNORE
+	_switcher.add_theme_stylebox_override("panel", UI.box(Color(0.12, 0.13, 0.15, 0.92), 10, Color("#8ab4f8"), 2, 12))
+	_switcher_label = RichTextLabel.new()
+	_switcher_label.bbcode_enabled = true
+	_switcher_label.fit_content = true
+	_switcher_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_switcher_label.add_theme_font_size_override("normal_font_size", 15)
+	_switcher_label.add_theme_font_size_override("bold_font_size", 15)
+	_switcher_label.add_theme_color_override("default_color", Color("#e8eaed"))
+	_switcher_label.mouse_filter = MOUSE_FILTER_IGNORE
+	_switcher.add_child(_switcher_label)
+	add_child(_switcher)
+
+
+func _show_switcher(order: Array[String]) -> void:
+	var parts: Array[String] = []
+	for id in order:
+		var name: String = "Desktop" if id == "" else _app_info(id)["name"]
+		parts.append("[b][color=#fbbc04][ %s ][/color][/b]" % name if id == current_app else name)
+	_switcher_label.text = "   ".join(parts)
+	_switcher.reset_size()
+	_switcher.position = (size - Vector2(0, TASKBAR_H) - _switcher.size) / 2
+	_switcher.visible = true
+	_switcher_time = 1.2
+
+
+func _app_info(id: String) -> Dictionary:
+	for info in APPS:
+		if info["id"] == id:
+			return info
+	return {}
 
 
 func toast(text: String, color := UI.BLUE) -> void:
@@ -109,25 +312,19 @@ func _build_taskbar() -> void:
 	row.add_theme_constant_override("separation", 6)
 	bar.add_child(row)
 
-	var logo := UI.label(" ◆ Nimbus ", 13, Color("#8ab4f8"))
-	row.add_child(logo)
-
-	var group := ButtonGroup.new()
-	for name in APP_NAMES:
-		var b := Button.new()
-		b.text = name
-		b.toggle_mode = true
-		b.button_group = group
-		b.focus_mode = FOCUS_NONE
-		b.add_theme_font_size_override("font_size", 13)
-		b.add_theme_stylebox_override("normal", UI.box(Color("#303134"), 4, Color.TRANSPARENT, 0, 3))
-		b.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
-		b.add_theme_stylebox_override("pressed", UI.box(Color("#174ea6"), 4, Color.TRANSPARENT, 0, 3))
-		b.add_theme_stylebox_override("hover_pressed", UI.box(Color("#1a5bbf"), 4, Color.TRANSPARENT, 0, 3))
-		var idx := _tab_buttons.size()
-		b.pressed.connect(func(): show_app(idx))
-		row.add_child(b)
-		_tab_buttons.append(b)
+	var start := Button.new()
+	start.text = "◆ Desktop"
+	start.tooltip_text = "Show the desktop (Esc)"
+	start.focus_mode = FOCUS_NONE
+	start.add_theme_font_size_override("font_size", 13)
+	start.add_theme_color_override("font_color", Color("#8ab4f8"))
+	start.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 3))
+	start.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	start.pressed.connect(show_desktop)
+	row.add_child(start)
+	_task_row = HBoxContainer.new()
+	_task_row.add_theme_constant_override("separation", 4)
+	row.add_child(_task_row)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -176,8 +373,28 @@ func _build_toast() -> void:
 
 
 func _refresh_taskbar() -> void:
+	if _task_row == null:
+		return
 	var open := Game.open_ticket_count()
-	_tab_buttons[0].text = "Helpdesk (%d)" % open if open > 0 else "Helpdesk"
+	for c in _task_row.get_children():
+		c.queue_free()
+	_task_buttons.clear()
+	for id in open_apps:
+		var info := _app_info(id)
+		var b := Button.new()
+		b.text = info["name"]
+		if id == "helpdesk" and open > 0:
+			b.text += " (%d)" % open
+		b.focus_mode = FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 13)
+		var active := id == current_app
+		b.add_theme_stylebox_override("normal", UI.box(Color("#174ea6") if active else Color("#303134"), 4, info["color"], 0, 3))
+		b.add_theme_stylebox_override("hover", UI.box(Color("#1a5bbf") if active else Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+		b.add_theme_stylebox_override("pressed", UI.box(Color("#174ea6"), 4, Color.TRANSPARENT, 0, 3))
+		b.pressed.connect(func(): minimize_app(id) if current_app == id else open_app(id))
+		_task_row.add_child(b)
+		_task_buttons[id] = b
+	_icons["helpdesk"].set_badge(open)
 	_money_label.text = "  " + Game.format_money(Game.money_cents) + "  "
 
 
@@ -245,13 +462,6 @@ func _build_mid_bubble() -> void:
 	mid_bubble.custom_minimum_size = Vector2(420, 0)
 	_mid_label.custom_minimum_size = Vector2(400, 0)
 	mid_bubble.resized.connect(func(): mid_bubble.position = Vector2((size.x - mid_bubble.size.x) / 2, 12))
-
-
-func _on_open_app_requested(app_name: String) -> void:
-	if app_name == "charts":
-		show_app(2)
-	else:
-		show_app(1)
 
 
 func _on_ticket_changed(t) -> void:
