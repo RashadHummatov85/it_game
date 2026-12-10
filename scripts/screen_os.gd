@@ -1,0 +1,557 @@
+## The "operating system" inside the monitor: desktop with app icons, app windows,
+## taskbar, quick app switching, toasts and the Mid chat bubble.
+##
+## Switching apps without Alt+Tab (which would leave the game):
+##   F1-F5        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market
+##   Ctrl+Tab     next open app (Ctrl+Shift+Tab: previous)
+##   Esc          back to the desktop (on the desktop: pause menu)
+extends Control
+
+signal menu_requested
+
+const UI = preload("res://scripts/ui_kit.gd")
+const Ticket = preload("res://scripts/ticket.gd")
+const HelpdeskApp = preload("res://scripts/apps/helpdesk_app.gd")
+const AdminApp = preload("res://scripts/apps/admin_app.gd")
+const ChartsApp = preload("res://scripts/apps/charts_app.gd")
+const FlowApp = preload("res://scripts/apps/flow_app.gd")
+const MarketApp = preload("res://scripts/apps/market_app.gd")
+const XpBar = preload("res://scripts/xp_bar.gd")
+const DesktopIcon = preload("res://scripts/desktop_icon.gd")
+const Tutorial = preload("res://scripts/ui/tutorial.gd")
+
+## App id -> name, hotkey and icon look. Order = F1..F5.
+const APPS := [
+	{"id": "helpdesk", "name": "Helpdesk", "key": KEY_F1, "color": Color("#1a73e8"), "glyph": "?"},
+	{"id": "admin", "name": "Workspace Admin", "key": KEY_F2, "color": Color("#ea4335"), "glyph": "@"},
+	{"id": "charts", "name": "Charts", "key": KEY_F3, "color": Color("#188038"), "glyph": "%"},
+	{"id": "flows", "name": "Flow Studio", "key": KEY_F4, "color": Color("#e37400"), "glyph": ">"},
+	{"id": "market", "name": "Market", "key": KEY_F5, "color": Color("#a142f4"), "glyph": "$"},
+]
+const MID_BUBBLE_TIME := 5.0
+const TASKBAR_H := 40.0
+const WINDOW_BAR_H := 26.0
+
+var helpdesk: Control
+var admin: Control
+var charts: Control
+var flows: Control
+var market: Control
+var xp_bar: Control
+var desktop: Control
+var current_app := ""  # "" = desktop
+var tutorial: Control
+var open_apps: Array[String] = []  # In the order they were opened (taskbar order).
+var _windows := {}  # id -> window Control (frame + app)
+var _app_nodes := {}  # id -> app Control
+var _icons := {}  # id -> DesktopIcon
+var _task_row: HBoxContainer
+var _task_buttons := {}  # id -> Button
+var _money_label: Label
+var music_btn: Button
+var volume_slider: HSlider
+var _music: Node
+var mid_bubble: PanelContainer
+var _mid_label: Label
+var _mid_time := 0.0
+var _clock_label: Label
+var _toast: PanelContainer
+var _toast_label: Label
+var _toast_time := 0.0
+var _switcher: PanelContainer
+var _switcher_label: RichTextLabel
+var _switcher_time := 0.0
+
+
+func _ready() -> void:
+	clip_contents = true
+	theme = UI.make_screen_theme()
+
+	var app_area := Control.new()
+	app_area.set_anchors_preset(PRESET_FULL_RECT)
+	app_area.offset_bottom = -TASKBAR_H
+	add_child(app_area)
+
+	_build_desktop(app_area)
+
+	helpdesk = HelpdeskApp.new()
+	admin = AdminApp.new()
+	charts = ChartsApp.new()
+	flows = FlowApp.new()
+	market = MarketApp.new()
+	var nodes := [helpdesk, admin, charts, flows, market]
+	for i in APPS.size():
+		var info: Dictionary = APPS[i]
+		_app_nodes[info["id"]] = nodes[i]
+		var win := _make_window(info, nodes[i])
+		win.visible = false
+		app_area.add_child(win)
+		_windows[info["id"]] = win
+	helpdesk.open_app_requested.connect(open_app)
+
+	_build_taskbar()
+	_build_toast()
+	_build_mid_bubble()
+	_build_switcher()
+	tutorial = Tutorial.new()
+	tutorial.screen = self
+	tutorial.finished.connect(func(id):
+		if not Game.seen_tutorials.has(id):
+			Game.seen_tutorials.append(id))
+	add_child(tutorial)
+	helpdesk.ticket_opened.connect(_on_ticket_opened)
+	show_desktop()
+
+	Game.ticket_added.connect(_on_ticket_added)
+	Game.ticket_changed.connect(_on_ticket_changed)
+	Game.xp_changed.connect(_on_xp_changed)
+	Game.money_changed.connect(func(_c): _refresh_taskbar())
+	Game.mid_said.connect(show_mid_message)
+	_refresh_taskbar()
+
+
+func _process(delta: float) -> void:
+	var tm := Time.get_time_dict_from_system()
+	_clock_label.text = "%02d:%02d" % [tm["hour"], tm["minute"]]
+	if _toast_time > 0.0:
+		_toast_time -= delta
+		_toast.modulate.a = clampf(_toast_time / 0.4, 0.0, 1.0)
+		_toast.visible = _toast_time > 0.0
+	if _mid_time > 0.0:
+		_mid_time -= delta
+		mid_bubble.modulate.a = clampf(_mid_time / 0.4, 0.0, 1.0)
+		mid_bubble.visible = _mid_time > 0.0
+	if _switcher_time > 0.0:
+		_switcher_time -= delta
+		_switcher.visible = _switcher_time > 0.0
+
+
+# ------------------------------------------------------------------ windows
+
+func open_app(id: String) -> void:
+	if not _windows.has(id):
+		return
+	if not open_apps.has(id):
+		open_apps.append(id)
+	current_app = id
+	for k in _windows:
+		_windows[k].visible = k == id
+	desktop.visible = false
+	_refresh_taskbar()
+
+
+func show_desktop() -> void:
+	current_app = ""
+	for k in _windows:
+		_windows[k].visible = false
+	desktop.visible = true
+	_refresh_taskbar()
+
+
+func minimize_app(id: String) -> void:
+	if current_app == id:
+		show_desktop()
+
+
+func close_app(id: String) -> void:
+	open_apps.erase(id)
+	if current_app == id:
+		show_desktop()
+	else:
+		_refresh_taskbar()
+
+
+## Ctrl+Tab style switching between open apps (and the desktop).
+func cycle_apps(step: int) -> void:
+	var order: Array[String] = [""]
+	order.append_array(open_apps)
+	var i := order.find(current_app)
+	var next: String = order[(i + step + order.size()) % order.size()]
+	if next == "":
+		show_desktop()
+	else:
+		open_app(next)
+	_show_switcher(order)
+
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var k := event as InputEventKey
+	if k.keycode == KEY_TAB and k.ctrl_pressed:
+		cycle_apps(-1 if k.shift_pressed else 1)
+		get_viewport().set_input_as_handled()
+		return
+	if k.keycode == KEY_ESCAPE and current_app != "":
+		show_desktop()
+		get_viewport().set_input_as_handled()
+		return
+	for info in APPS:
+		if k.keycode == info["key"] and not k.ctrl_pressed and not k.alt_pressed:
+			open_app(info["id"])
+			get_viewport().set_input_as_handled()
+			return
+
+
+func _make_window(info: Dictionary, app: Control) -> Control:
+	var win := VBoxContainer.new()
+	win.set_anchors_preset(PRESET_FULL_RECT)
+	win.add_theme_constant_override("separation", 0)
+	var bar := PanelContainer.new()
+	bar.custom_minimum_size = Vector2(0, WINDOW_BAR_H)
+	bar.add_theme_stylebox_override("panel", UI.box(Color("#dee1e6"), 0, Color.TRANSPARENT, 0, 2))
+	var row := HBoxContainer.new()
+	bar.add_child(row)
+	var title := UI.label("  %s   (F%d)" % [info["name"], APPS.find(info) + 1], 12, UI.TEXT_MUTED)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(title)
+	for spec in [["–", "Minimize (Esc)", func(): minimize_app(info["id"])], ["×", "Close", func(): close_app(info["id"])]]:
+		var b := UI.button(spec[0], true)
+		b.tooltip_text = spec[1]
+		b.custom_minimum_size = Vector2(30, 0)
+		b.add_theme_font_size_override("font_size", 13)
+		b.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 3, Color.TRANSPARENT, 0, 1))
+		b.add_theme_stylebox_override("hover", UI.box(Color("#ea4335") if spec[0] == "×" else Color("#c8cbd0"), 3, Color.TRANSPARENT, 0, 1))
+		b.add_theme_color_override("font_color", UI.TEXT)
+		b.add_theme_color_override("font_hover_color", UI.TEXT)
+		b.pressed.connect(spec[2])
+		row.add_child(b)
+	win.add_child(bar)
+	var holder := Control.new()
+	holder.size_flags_vertical = SIZE_EXPAND_FILL
+	holder.clip_contents = true
+	var bg := ColorRect.new()
+	bg.color = UI.BG
+	bg.set_anchors_preset(PRESET_FULL_RECT)
+	holder.add_child(bg)
+	app.set_anchors_preset(PRESET_FULL_RECT)
+	holder.add_child(app)
+	win.add_child(holder)
+	return win
+
+
+func _build_desktop(parent: Control) -> void:
+	desktop = Control.new()
+	desktop.set_anchors_preset(PRESET_FULL_RECT)
+	parent.add_child(desktop)
+	var wall := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color("#1e3c72"))
+	grad.set_color(1, Color("#2a9d8f"))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill_from = Vector2(0, 0)
+	tex.fill_to = Vector2(1, 1)
+	wall.texture = tex
+	wall.stretch_mode = TextureRect.STRETCH_SCALE
+	wall.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	wall.set_anchors_preset(PRESET_FULL_RECT)
+	desktop.add_child(wall)
+	var brand := UI.label("Nimbus Corp  ·  IT Support", 26, Color(1, 1, 1, 0.25))
+	brand.position = Vector2(590, 14)
+	desktop.add_child(brand)
+	var hint := UI.label("Click an icon to open an app.   F1-F5: open apps   Ctrl+Tab: switch   Esc: desktop", 12, Color(1, 1, 1, 0.7))
+	hint.position = Vector2(16, 450)
+	desktop.add_child(hint)
+	var grid := GridContainer.new()
+	grid.columns = 1
+	grid.position = Vector2(16, 14)
+	grid.add_theme_constant_override("v_separation", 6)
+	desktop.add_child(grid)
+	for i in APPS.size():
+		var info: Dictionary = APPS[i]
+		var icon := DesktopIcon.new()
+		icon.setup(info["name"], info["color"], info["glyph"], "F%d" % (i + 1))
+		var id: String = info["id"]
+		icon.pressed.connect(func(): open_app(id))
+		grid.add_child(icon)
+		_icons[id] = icon
+
+
+# ------------------------------------------------------------------ guided help
+
+## Called by main.gd once the rules are closed: points at the Helpdesk icon the first time.
+func start_desktop_help() -> void:
+	if Game.seen_tutorials.has("desktop") or current_app == "helpdesk":
+		return
+	tutorial.start("desktop", [{
+		"text": "Customer tickets arrive in the [b]Helpdesk[/b].\nClick its icon to open it (or press [b]F1[/b]).",
+		"target": func(): return _icons["helpdesk"],
+		"wait_app": "helpdesk",
+	}])
+
+
+func _on_ticket_opened(t) -> void:
+	if Game.seen_tutorials.has(t.kind) or (tutorial.visible and tutorial.tutorial_id == t.kind):
+		return
+	tutorial.start(t.kind, help_steps(t.kind))
+
+
+## The guided steps for each ticket type, shown the first time one is opened.
+func help_steps(kind: String) -> Array:
+	var hd = helpdesk
+	var first: Array = [
+		{"text": "New tickets get an orange [b]Auto-reply[/b] button here. Press it within [b]10 seconds[/b] of the ticket arriving, or you get only half the XP.",
+			"target": func(): return hd._rows.get_parent().get_parent(), "app": "helpdesk"},
+		{"text": "Read what the customer needs here.", "target": func(): return hd._conversation, "app": "helpdesk"},
+	]
+	var last: Array = [
+		{"text": "Done? Come back and choose:\n[b]Ask Mid to review[/b]: safe, normal XP.\n[b]Reply to customer[/b]: 1.25x XP, but wrong = you lose XP.",
+			"target": func(): return hd.reply_btn.get_parent(), "app": "helpdesk"},
+	]
+	var middle: Array = []
+	match kind:
+		"account":
+			middle = [
+				{"text": "Account requests are solved in [b]Workspace Admin[/b] (F2).", "target": func(): return hd.open_tool_btn, "app": "helpdesk"},
+				{"text": "Type the first and last name, username [b]firstname.lastname[/b] (small letters), pick the department, then press [b]Create account[/b].",
+					"target": func(): return admin.first_edit.get_parent(), "app": "admin"},
+				{"text": "Then press [b]Create account[/b].", "target": func(): return admin.create_btn, "app": "admin"},
+			]
+		"chart":
+			middle = [
+				{"text": "Chart requests are solved in [b]Charts[/b] (F3).", "target": func(): return hd.open_tool_btn, "app": "helpdesk"},
+				{"text": "Type the tag as [b]source/TAG[/b], for example [b]petrolink/HBO14OIL_IMPORT[/b].", "target": func(): return charts.tag_edit, "app": "charts"},
+				{"text": "Pick the chart type and the period the customer asked for. If they didn't say a period, pick [b]Default[/b].", "target": func(): return charts.period_option, "app": "charts"},
+				{"text": "Press [b]Build chart[/b].", "target": func(): return charts.build_btn, "app": "charts"},
+			]
+		"flow":
+			middle = [
+				{"text": "Data flow requests are solved in [b]Flow Studio[/b] (F4).", "target": func(): return hd.open_tool_btn, "app": "helpdesk"},
+				{"text": "Drag blocks from here onto the canvas, or just click them. If a block is selected, the next one is added after it and [b]connected automatically[/b].",
+					"target": func(): return flows.palette, "app": "flows"},
+				{"text": "To connect by hand, drag from a block's [b]right dot[/b] to the next block. Wrong wire? Click it, then its red [b]×[/b].",
+					"target": func(): return flows.canvas, "app": "flows"},
+				{"text": "Click a blue [b]Get data from[/b] block or a green [b]Send to[/b] block and pick the client or department from this list.",
+					"target": func(): return flows.label_option, "app": "flows"},
+				{"text": "The flow must be exactly what the customer asked. Then press [b]Deploy flow[/b].", "target": func(): return flows.deploy_btn, "app": "flows"},
+			]
+	return first + middle + last
+
+
+func _build_switcher() -> void:
+	_switcher = PanelContainer.new()
+	_switcher.visible = false
+	_switcher.mouse_filter = MOUSE_FILTER_IGNORE
+	_switcher.add_theme_stylebox_override("panel", UI.box(Color(0.12, 0.13, 0.15, 0.92), 10, Color("#8ab4f8"), 2, 12))
+	_switcher_label = RichTextLabel.new()
+	_switcher_label.bbcode_enabled = true
+	_switcher_label.fit_content = true
+	_switcher_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_switcher_label.add_theme_font_size_override("normal_font_size", 15)
+	_switcher_label.add_theme_font_size_override("bold_font_size", 15)
+	_switcher_label.add_theme_color_override("default_color", Color("#e8eaed"))
+	_switcher_label.mouse_filter = MOUSE_FILTER_IGNORE
+	_switcher.add_child(_switcher_label)
+	add_child(_switcher)
+
+
+func _show_switcher(order: Array[String]) -> void:
+	var parts: Array[String] = []
+	for id in order:
+		var name: String = "Desktop" if id == "" else _app_info(id)["name"]
+		parts.append("[b][color=#fbbc04][ %s ][/color][/b]" % name if id == current_app else name)
+	_switcher_label.text = "   ".join(parts)
+	_switcher.reset_size()
+	_switcher.position = (size - Vector2(0, TASKBAR_H) - _switcher.size) / 2
+	_switcher.visible = true
+	_switcher_time = 1.2
+
+
+func _app_info(id: String) -> Dictionary:
+	for info in APPS:
+		if info["id"] == id:
+			return info
+	return {}
+
+
+func toast(text: String, color := UI.BLUE) -> void:
+	_toast_label.text = text
+	_toast.add_theme_stylebox_override("panel", UI.box(Color("#202124"), 6, color, 2, 10))
+	_toast.visible = true
+	_toast.modulate.a = 1.0
+	_toast_time = 4.0
+
+
+func _build_taskbar() -> void:
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", UI.box(Color("#202124"), 0, Color.TRANSPARENT, 0, 3))
+	bar.set_anchors_preset(PRESET_BOTTOM_WIDE)
+	bar.offset_top = -TASKBAR_H
+	add_child(bar)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	bar.add_child(row)
+
+	var start := Button.new()
+	start.text = "◆ Desktop"
+	start.tooltip_text = "Show the desktop (Esc)"
+	start.focus_mode = FOCUS_NONE
+	start.add_theme_font_size_override("font_size", 13)
+	start.add_theme_color_override("font_color", Color("#8ab4f8"))
+	start.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 3))
+	start.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	start.pressed.connect(show_desktop)
+	row.add_child(start)
+	var menu := Button.new()
+	menu.text = "II Menu"
+	menu.tooltip_text = "Pause menu (Esc on the desktop)"
+	menu.focus_mode = FOCUS_NONE
+	menu.add_theme_font_size_override("font_size", 13)
+	menu.add_theme_color_override("font_color", Color("#e8eaed"))
+	menu.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 3))
+	menu.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	menu.pressed.connect(func(): menu_requested.emit())
+	row.add_child(menu)
+	_task_row = HBoxContainer.new()
+	_task_row.add_theme_constant_override("separation", 4)
+	row.add_child(_task_row)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(spacer)
+
+	xp_bar = XpBar.new()
+	xp_bar.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(xp_bar)
+	_money_label = UI.label("", 14, Color("#81c995"))
+	row.add_child(_money_label)
+	music_btn = Button.new()
+	music_btn.focus_mode = FOCUS_NONE
+	music_btn.tooltip_text = "Music on/off"
+	music_btn.add_theme_font_size_override("font_size", 13)
+	music_btn.add_theme_stylebox_override("normal", UI.box(Color("#303134"), 4, Color.TRANSPARENT, 0, 3))
+	music_btn.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	music_btn.add_theme_stylebox_override("pressed", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	music_btn.pressed.connect(func(): if _music: _music.toggle_mute())
+	row.add_child(music_btn)
+	volume_slider = HSlider.new()
+	volume_slider.custom_minimum_size = Vector2(60, 0)
+	volume_slider.size_flags_vertical = SIZE_SHRINK_CENTER
+	volume_slider.min_value = 0.0
+	volume_slider.max_value = 1.0
+	volume_slider.step = 0.05
+	volume_slider.focus_mode = FOCUS_NONE
+	volume_slider.tooltip_text = "Music volume"
+	volume_slider.value_changed.connect(func(v): if _music: _music.set_volume(v))
+	row.add_child(volume_slider)
+	_clock_label = UI.label("", 13, Color("#e8eaed"))
+	row.add_child(_clock_label)
+	row.add_child(UI.label(" ", 13))
+
+
+func _build_toast() -> void:
+	_toast = PanelContainer.new()
+	_toast.visible = false
+	_toast.mouse_filter = MOUSE_FILTER_IGNORE
+	_toast.set_anchors_preset(PRESET_TOP_RIGHT)
+	_toast.position = Vector2(size.x - 300, 10)
+	_toast.custom_minimum_size = Vector2(280, 0)
+	_toast_label = UI.label("", 13, Color.WHITE)
+	_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_toast.add_child(_toast_label)
+	add_child(_toast)
+
+
+func _refresh_taskbar() -> void:
+	if _task_row == null:
+		return
+	var open := Game.open_ticket_count()
+	for c in _task_row.get_children():
+		c.queue_free()
+	_task_buttons.clear()
+	for id in open_apps:
+		var info := _app_info(id)
+		var b := Button.new()
+		b.text = info["name"]
+		if id == "helpdesk" and open > 0:
+			b.text += " (%d)" % open
+		b.focus_mode = FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 13)
+		var active := id == current_app
+		b.add_theme_stylebox_override("normal", UI.box(Color("#174ea6") if active else Color("#303134"), 4, info["color"], 0, 3))
+		b.add_theme_stylebox_override("hover", UI.box(Color("#1a5bbf") if active else Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+		b.add_theme_stylebox_override("pressed", UI.box(Color("#174ea6"), 4, Color.TRANSPARENT, 0, 3))
+		b.pressed.connect(func(): minimize_app(id) if current_app == id else open_app(id))
+		_task_row.add_child(b)
+		_task_buttons[id] = b
+	_icons["helpdesk"].set_badge(open)
+	_money_label.text = "  " + Game.format_money(Game.money_cents) + "  "
+
+
+func _on_xp_changed(_xp: int, delta: int) -> void:
+	if delta == 0 or xp_bar == null:
+		return
+	# Floating "+13 XP" that rises from the XP bar and fades out.
+	var l := UI.label("%+d XP" % delta, 22, Color("#fbbc04") if delta > 0 else UI.RED)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 6)
+	l.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(l)
+	var start := xp_bar.get_global_rect().get_center() - global_position + Vector2(-30, -40)
+	l.position = start
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(l, "position:y", start.y - 70, 1.4).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "modulate:a", 0.0, 1.4).set_delay(0.5)
+	tw.chain().tween_callback(l.queue_free)
+
+
+func _on_ticket_added(t) -> void:
+	_refresh_taskbar()
+	toast("New ticket #%d from %s" % [t.id, t.requester()])
+
+
+func set_music(music: Node) -> void:
+	_music = music
+	volume_slider.set_value_no_signal(music.volume)
+	music.settings_changed.connect(_refresh_music_ui)
+	_refresh_music_ui()
+
+
+func _refresh_music_ui() -> void:
+	if _music == null:
+		return
+	volume_slider.set_value_no_signal(_music.volume)
+	music_btn.text = "Music: off" if _music.muted else "Music"
+	music_btn.modulate = Color(1, 1, 1, 0.55) if _music.muted else Color.WHITE
+
+
+func show_mid_message(text: String) -> void:
+	_mid_label.text = text
+	mid_bubble.reset_size()
+	mid_bubble.visible = true
+	mid_bubble.modulate.a = 1.0
+	_mid_time = MID_BUBBLE_TIME
+
+
+func _build_mid_bubble() -> void:
+	# Chat bubble from the Mid colleague, at the top middle of the monitor.
+	mid_bubble = PanelContainer.new()
+	mid_bubble.visible = false
+	mid_bubble.mouse_filter = MOUSE_FILTER_IGNORE
+	mid_bubble.add_theme_stylebox_override("panel", UI.box(Color("#fff8e1"), 10, UI.ORANGE, 2, 10))
+	mid_bubble.custom_minimum_size = Vector2(320, 0)
+	var v := VBoxContainer.new()
+	v.mouse_filter = MOUSE_FILTER_IGNORE
+	v.add_child(UI.label(Game.MID_NAME, 13, UI.ORANGE))
+	_mid_label = UI.label("", 13)
+	_mid_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mid_label.custom_minimum_size = Vector2(300, 0)
+	v.add_child(_mid_label)
+	mid_bubble.add_child(v)
+	add_child(mid_bubble)
+	mid_bubble.custom_minimum_size = Vector2(420, 0)
+	_mid_label.custom_minimum_size = Vector2(400, 0)
+	mid_bubble.resized.connect(func(): mid_bubble.position = Vector2((size.x - mid_bubble.size.x) / 2, 12))
+
+
+func _on_ticket_changed(t) -> void:
+	_refresh_taskbar()
+	match t.status_text():
+		"Solved":
+			if t.stars > 0:
+				toast("Ticket #%d solved  %s  %+d XP" % [t.id, Ticket.stars_text(t.stars), t.xp_result], UI.GREEN)
+		"Failed":
+			toast("Ticket #%d failed.  %d XP" % [t.id, t.xp_result], UI.RED)
