@@ -11,16 +11,26 @@ signal accounts_changed
 signal charts_changed
 signal xp_changed(xp: int, delta: int)
 signal mid_said(text: String)
+signal money_changed(cents: float)
+signal items_changed
 
 # --- Tuning (times in seconds). Change these to make the game easier or harder. ---
 const FIRST_TICKET_DELAY := 5.0
 const TICKET_INTERVAL := 50.0  # A new ticket every 50 s. The player never sees this timer.
 const MID_NAME := "Farid (Mid)"
+const DIRECT_REPLY_MULTIPLIER := 1.25  # Replying without a Mid review: 1.25x XP won, and 1.25x XP lost if wrong.
+const CENTS_PER_MINUTE := 0.5  # Wallet income for time spent playing.
+
+## Things you can buy in the Market app. Bought items appear on the desk.
+const MARKET_ITEMS := {
+	"cat": {"name": "Sleeping cat", "description": "A tiny cat that naps next to your keyboard.", "price": 0.5},
+}
 
 ## Scoring per ticket type. The solve clock starts when the auto-reply is sent.
 ##   five / four: solved within this many seconds = 5 / 4 stars.
 ##   slower: the customer gives a random 1-3 stars.
 ##   xp_per_star: XP for each star. wrong: XP for a wrong final reply.
+##   A Mid-confirmed ticket earns the normal amount; a direct reply earns DIRECT_REPLY_MULTIPLIER times it.
 const SCORING := {
 	"account": {"five": 30.0, "four": 60.0, "xp_per_star": 2, "wrong": -5},
 	"chart": {"five": 45.0, "four": 90.0, "xp_per_star": 3, "wrong": -6},
@@ -39,6 +49,9 @@ var xp := 0
 var tickets: Array = []  # Array of Ticket, oldest first.
 var accounts: Array[Dictionary] = []
 var charts: Array[Dictionary] = []  # {"tag": String, "type": String}
+var money_cents := 0.0
+var owned_items: Array[String] = []
+var play_time := 0.0  # Seconds played; every full minute pays CENTS_PER_MINUTE.
 var running := true
 var next_ticket_in := FIRST_TICKET_DELAY
 var _next_id := 1001
@@ -47,6 +60,10 @@ var _next_id := 1001
 func _process(delta: float) -> void:
 	if not running:
 		return
+	play_time += delta
+	if play_time >= 60.0:
+		play_time -= 60.0
+		add_money(CENTS_PER_MINUTE)
 	next_ticket_in -= delta
 	if next_ticket_in <= 0.0:
 		spawn_ticket()
@@ -145,34 +162,28 @@ func _check_chart(t) -> Array[String]:
 
 
 ## Final reply to the customer. Rated with stars by solve time if correct.
+## Without a Mid review the XP (won or lost) is multiplied by DIRECT_REPLY_MULTIPLIER.
 func reply_to_customer(t) -> bool:
 	if t.status != Ticket.Status.IN_PROGRESS:
 		return false
 	var rules: Dictionary = SCORING[t.kind]
+	var mult := 1.0 if t.reviewed else DIRECT_REPLY_MULTIPLIER
 	var problems := check_ticket(t)
 	t.add_message("You", "Hi %s, it's done. Please check and let us know if anything is missing." % t.first_name)
 	if problems.is_empty():
-		t.status = Ticket.Status.SOLVED
-		if t.elapsed <= rules["five"]:
-			t.stars = 5
-		elif t.elapsed <= rules["four"]:
-			t.stars = 4
-		else:
-			t.stars = randi_range(1, 3)
-		t.xp_result = 0 if t.reviewed else t.stars * rules["xp_per_star"]
-		t.add_message(t.requester(), "Works perfectly, thanks! My rating: %s" % Ticket.stars_text(t.stars))
+		_close_solved(t, mult)
 	else:
 		t.status = Ticket.Status.FAILED
 		t.stars = 1
-		t.xp_result = rules["wrong"]
+		t.xp_result = roundi(rules["wrong"] * mult)
 		t.add_message(t.requester(), "Hmm, something is wrong:\n- " + "\n- ".join(problems) + "\nMy rating: " + Ticket.stars_text(1))
-	_add_xp(t.xp_result)
+		_add_xp(t.xp_result)
 	ticket_changed.emit(t)
 	return problems.is_empty()
 
 
-## Ask a Mid colleague to double-check before replying. Safe, but the ticket then gives 0 XP.
-## If the work is correct, the Mid sends the final reply and closes the ticket.
+## Ask a Mid colleague to double-check. If correct, the Mid closes the ticket and you get the
+## normal star XP. If wrong, nothing is lost: the Mid says what to fix and the ticket stays open.
 func request_mid_review(t) -> bool:
 	if t.status != Ticket.Status.IN_PROGRESS:
 		return false
@@ -180,18 +191,29 @@ func request_mid_review(t) -> bool:
 	var problems := check_ticket(t)
 	var text: String
 	if problems.is_empty():
-		text = "Checked #%d, all good. I replied to the customer for you. (0 XP for reviewed tickets)" % t.id
-		t.add_message(MID_NAME, "Reviewed and sent to the customer.")
-		t.status = Ticket.Status.SOLVED
-		t.stars = 0
-		t.xp_result = 0
-		t.add_message(t.requester(), "Thanks, it works!")
+		_close_solved(t, 1.0)
+		text = "Checked #%d, all good! I replied to the customer. %s  +%d XP" % [t.id, Ticket.stars_text(t.stars), t.xp_result]
+		t.conversation.insert(t.conversation.size() - 1, {"from": MID_NAME, "text": "Reviewed: correct. Sent to the customer."})
 	else:
 		text = "#%d is not ready yet: %s Fix it and ask me again." % [t.id, " ".join(problems)]
 		t.add_message(MID_NAME, "Review notes: " + " ".join(problems))
 	mid_said.emit(text)
 	ticket_changed.emit(t)
 	return problems.is_empty()
+
+
+func _close_solved(t, mult: float) -> void:
+	var rules: Dictionary = SCORING[t.kind]
+	t.status = Ticket.Status.SOLVED
+	if t.elapsed <= rules["five"]:
+		t.stars = 5
+	elif t.elapsed <= rules["four"]:
+		t.stars = 4
+	else:
+		t.stars = randi_range(1, 3)
+	t.xp_result = roundi(t.stars * rules["xp_per_star"] * mult)
+	t.add_message(t.requester(), "Works perfectly, thanks! My rating: %s" % Ticket.stars_text(t.stars))
+	_add_xp(t.xp_result)
 
 
 # ---------------------------------------------------------------- accounts
@@ -249,7 +271,55 @@ func save_chart(tag: String, type: String) -> String:
 	return ""
 
 
+# ---------------------------------------------------------------- wallet and market
+
+func add_money(cents: float) -> void:
+	money_cents += cents
+	money_changed.emit(money_cents)
+
+
+## Buys a market item. Returns "" on success, or an error message.
+func buy_item(item_id: String) -> String:
+	if owned_items.has(item_id):
+		return "You already own this."
+	var price: float = MARKET_ITEMS[item_id]["price"]
+	if money_cents + 0.0001 < price:
+		return "Not enough money. You earn %s every minute you play." % format_money(CENTS_PER_MINUTE)
+	money_cents -= price
+	owned_items.append(item_id)
+	money_changed.emit(money_cents)
+	items_changed.emit()
+	return ""
+
+
+static func format_money(cents: float) -> String:
+	return ("%.1f" % cents).trim_suffix(".0") + "¢"
+
+
 # ---------------------------------------------------------------- XP
+
+## Progress inside the current rank, 0..1, for the XP bar.
+func rank_progress(value: float) -> float:
+	var low := 0.0
+	var high := -1.0
+	for r in RANKS:
+		if value >= r["xp"]:
+			low = r["xp"]
+		elif high < 0.0:
+			high = r["xp"]
+	if high < 0.0:
+		return 1.0
+	return clampf((value - low) / (high - low), 0.0, 1.0)
+
+
+func rank_for(value: float) -> String:
+	var name: String = RANKS[0]["name"]
+	for r in RANKS:
+		if value >= r["xp"]:
+			name = r["name"]
+	return name
+
+
 
 func rank_name() -> String:
 	var name: String = RANKS[0]["name"]
@@ -278,5 +348,8 @@ func reset() -> void:
 	tickets.clear()
 	accounts.clear()
 	charts.clear()
+	money_cents = 0.0
+	owned_items.clear()
+	play_time = 0.0
 	next_ticket_in = FIRST_TICKET_DELAY
 	_next_id = 1001

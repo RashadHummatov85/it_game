@@ -37,7 +37,7 @@ func _ready() -> void:
 	t.elapsed = 10.0
 	hd.reply_btn.pressed.emit()
 	_check(t.status == Ticket.Status.SOLVED and t.stars == 5, "fast reply = 5 stars")
-	_check(Game.xp == 10, "5 stars x 2 XP = 10 (got %d)" % Game.xp)
+	_check(Game.xp == 13, "direct reply: 5 stars x 2 XP x 1.25 = 13 (got %d)" % Game.xp)
 
 	# 2. 4 stars under a minute, 1-3 stars when slow.
 	var t2 = Game.spawn_ticket("account")
@@ -63,7 +63,7 @@ func _ready() -> void:
 	var before: int = Game.xp
 	Game.reply_to_customer(t4)
 	_check(t4.status == Ticket.Status.FAILED, "missing account fails")
-	_check(Game.xp == maxi(0, before - 5), "wrong reply costs 5 XP")
+	_check(Game.xp == maxi(0, before - 6), "wrong direct reply costs 1.25 x 5 = 6 XP")
 
 	# 4. Mid review: wrong work stays open, correct work closes with 0 XP.
 	var t5 = Game.spawn_ticket("chart")
@@ -82,8 +82,11 @@ func _ready() -> void:
 	_check(Game.check_ticket(t5).size() == 1, "wrong chart type detected")
 	charts_app.select_type(t5.chart_type)
 	charts_app.build_btn.pressed.emit()
+	_check(Game.xp == before, "Mid review of wrong work costs nothing")
+	t5.elapsed = 20.0
 	Game.request_mid_review(t5)
-	_check(t5.status == Ticket.Status.SOLVED and Game.xp == before, "Mid-approved ticket solved for 0 XP")
+	_check(t5.status == Ticket.Status.SOLVED and t5.stars == 5, "Mid-approved ticket solved with stars")
+	_check(Game.xp == before + 15, "Mid-approved: 5 stars x 3 XP = 15 (no bonus)")
 
 	# 5. Chart ticket answered directly.
 	var t6 = Game.spawn_ticket("chart")
@@ -92,7 +95,7 @@ func _ready() -> void:
 	t6.elapsed = 20.0
 	before = Game.xp
 	Game.reply_to_customer(t6)
-	_check(t6.stars == 5 and Game.xp == before + 15, "chart 5 stars = 15 XP")
+	_check(t6.stars == 5 and Game.xp == before + 19, "direct chart reply: 15 x 1.25 = 19 XP")
 	_check(Game.save_chart("NOPE", "Bar") != "", "unknown tag rejected")
 
 	# 6. Solve clock only runs after auto-reply; spawn interval.
@@ -108,7 +111,21 @@ func _ready() -> void:
 	Game.running = false
 	_check(t7.elapsed > 0.0, "clock runs after auto-reply")
 
-	# 7. Duplicate account rejected, XP never below zero.
+	# 7. Wallet and market.
+	var market = screen.market
+	market.buy_buttons["cat"].pressed.emit()
+	_check(not Game.owned_items.has("cat"), "can't buy the cat with no money")
+	Game.running = true
+	Game.play_time = 59.99
+	await get_tree().process_frame
+	await get_tree().process_frame
+	Game.running = false
+	_check(is_equal_approx(Game.money_cents, 0.5), "a minute of play pays 0.5 cent")
+	market.buy_buttons["cat"].pressed.emit()
+	_check(Game.owned_items.has("cat") and is_zero_approx(Game.money_cents), "bought the cat")
+	_check(market.buy_buttons["cat"].disabled, "cat shows as owned")
+
+	# 8. Duplicate account rejected, XP never below zero.
 	_check(Game.create_account("Slow", "Poke", "slow.poke", "HR") != "", "duplicate rejected")
 	Game.xp = 0
 	Game._add_xp(-5)

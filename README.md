@@ -29,14 +29,17 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
    - **Chart request**: open **Charts**, type the data tag from the ticket, pick the chart type
      (Bar, Line or Pie) and press **Build chart**.
 3. Back in Helpdesk, either:
-   - **Reply to customer**: rated with stars by how fast you were. Wrong = the ticket fails and you lose XP.
-   - **Ask Mid to review**: your Mid colleague checks it (their comment pops up bottom right for 5 seconds).
-     It can't fail, but a reviewed ticket gives 0 XP.
+   - **Ask Mid to review** (safe): your Mid colleague checks it (their comment pops up bottom right
+     for 5 seconds). If it's right, they send it and you get the normal star XP. If not, fix it and try again.
+   - **Reply to customer** (risky): **1.25x XP** if right. If wrong, the ticket fails and you lose 1.25x XP.
 
 | Ticket | 5 stars | 4 stars | Slower | XP |
 |---|---|---|---|---|
-| Account request | under 30 s | under 60 s | customer picks 1 to 3 stars | 2 per star, wrong -5 |
-| Chart request | under 45 s | under 90 s | customer picks 1 to 3 stars | 3 per star, wrong -6 |
+| Account request | under 30 s | under 60 s | customer picks 1 to 3 stars | 2 per star, wrong -5 (x1.25 on direct reply) |
+| Chart request | under 45 s | under 90 s | customer picks 1 to 3 stars | 3 per star, wrong -6 (x1.25 on direct reply) |
+
+The big XP bar in the taskbar fills up when you earn XP. You also earn **0.5 cent per minute** played.
+Spend it in the **Market** app on desk accessories (the first one is a sleeping cat).
 
 Made a mistake before replying? Delete the user in Workspace Admin, or build the chart again.
 
@@ -50,5 +53,5 @@ Made a mistake before replying? Delete the user in Workspace Admin, or build the
 | `scripts/game.gd` | Game state: tickets, accounts, XP. Tuning values at the top |
 | `scripts/desk_art.gd` | Desk, monitor, cactus drawn with shapes |
 | `scripts/screen_os.gd` | The computer inside the monitor (taskbar, app switching) |
-| `scripts/apps/` | The in-game apps: Helpdesk, Workspace Admin and Charts |
+| `scripts/apps/` | The in-game apps: Helpdesk, Workspace Admin, Charts and Market |
 | `tests/smoke_test.tscn` | Automatic check: `godot --headless --path . res://tests/smoke_test.tscn` |

@@ -21,16 +21,23 @@ Items marked **(guess)** are my assumptions, not decided yet.
 | Account request | under 30 s | under 60 s | random 1 to 3 stars **(guess)** | 2 per star **(guess)**, wrong -5 |
 | Chart request | under 45 s **(guess)** | under 90 s **(guess)** | random 1 to 3 stars | 3 per star **(guess)**, wrong -6 |
 
+A direct reply (no Mid review) multiplies the XP won or lost by 1.25.
+
 An info box explains these rules when the Helpdesk opens. XP never goes below 0.
 Ranks shown in the taskbar: Junior (0), Mid (100), Senior (300). For now the rank is only a label.
 
-### Mid review
-- "Ask Mid to review" before the final reply. The Mid's comment appears as a chat bubble in the
-  bottom-right corner for 5 seconds, and in the ticket conversation.
-- If the work is right, the Mid sends the reply and closes the ticket. If not, the Mid says what is
-  wrong and the ticket stays open so you can fix it.
-- A reviewed ticket never fails from the review, but it gives **0 XP** even if you reply yourself later.
-  A wrong direct reply after a review can still fail **(guess)**.
+### Mid review vs. direct reply
+- **Ask Mid to review** (safe): the Mid's comment appears as a chat bubble in the bottom-right corner
+  for 5 seconds, and in the ticket conversation. If the work is right, the Mid sends the reply and you
+  get the normal star XP. If not, nothing is lost: the Mid says what's wrong and the ticket stays open.
+- **Reply to customer** directly (risky): right = **1.25x XP**, wrong = ticket fails and **1.25x the XP loss** **(guess: the loss is also 1.25x)**.
+- A direct reply after a review gets no bonus (1x) **(guess)**.
+
+### XP bar, wallet and Market
+- Big XP bar in the taskbar shows rank and progress to the next rank; it animates filling up, and a
+  floating "+13 XP" rises from it.
+- Playing earns **0.5 cent per in-game minute** (only while the game runs).
+- **Market** app: desk accessories bought with that money appear on the desk. First item: a sleeping cat, 0.5 cent.
 
 ### Ticket type: account request
 "I just joined the Finance team, please create my company account." Solve in **Workspace Admin**
@@ -55,9 +62,8 @@ Wrong tag = "data tag not found". Wrong type = the customer complains on reply.
 - By default a solved ticket goes to **review** (usually by a Mid, sometimes Senior) before it is closed.
 - Reviewer approves (ticket done) or rejects (Junior loses XP/rank progress).
 
-### Risky direct reply
-- Partly built: replying directly is rated with stars; Mid review is the safe 0 XP option.
-- Still open: whether a direct reply should also give double XP / double loss on top of the star rating.
+### More desk accessories
+- More Market items (plants, lamp, posters, a cat that wakes up when you level up) **(guess)**.
 
 ### Multiplayer
 - Play solo, or with friends sharing roles (for example one Junior and one Mid reviewing).

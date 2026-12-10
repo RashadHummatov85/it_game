@@ -6,21 +6,25 @@ const Ticket = preload("res://scripts/ticket.gd")
 const HelpdeskApp = preload("res://scripts/apps/helpdesk_app.gd")
 const AdminApp = preload("res://scripts/apps/admin_app.gd")
 const ChartsApp = preload("res://scripts/apps/charts_app.gd")
+const MarketApp = preload("res://scripts/apps/market_app.gd")
+const XpBar = preload("res://scripts/xp_bar.gd")
 
-const APP_NAMES := ["Helpdesk", "Workspace Admin", "Charts"]
+const APP_NAMES := ["Helpdesk", "Workspace Admin", "Charts", "Market"]
 const MID_BUBBLE_TIME := 5.0
 
-const TASKBAR_H := 34.0
+const TASKBAR_H := 40.0
 
 var helpdesk: Control
 var admin: Control
 var charts: Control
+var market: Control
+var xp_bar: Control
+var _money_label: Label
 var mid_bubble: PanelContainer
 var _mid_label: Label
 var _mid_time := 0.0
 var _apps: Array[Control] = []
 var _tab_buttons: Array[Button] = []
-var _xp_label: Label
 var _clock_label: Label
 var _toast: PanelContainer
 var _toast_label: Label
@@ -44,7 +48,8 @@ func _ready() -> void:
 	helpdesk = HelpdeskApp.new()
 	admin = AdminApp.new()
 	charts = ChartsApp.new()
-	for app in [helpdesk, admin, charts]:
+	market = MarketApp.new()
+	for app in [helpdesk, admin, charts, market]:
 		app.set_anchors_preset(PRESET_FULL_RECT)
 		app_area.add_child(app)
 		_apps.append(app)
@@ -57,7 +62,8 @@ func _ready() -> void:
 
 	Game.ticket_added.connect(_on_ticket_added)
 	Game.ticket_changed.connect(_on_ticket_changed)
-	Game.xp_changed.connect(func(_xp, _d): _refresh_taskbar())
+	Game.xp_changed.connect(_on_xp_changed)
+	Game.money_changed.connect(func(_c): _refresh_taskbar())
 	Game.mid_said.connect(show_mid_message)
 	_refresh_taskbar()
 
@@ -124,8 +130,11 @@ func _build_taskbar() -> void:
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(spacer)
 
-	_xp_label = UI.label("", 13, Color("#e8eaed"))
-	row.add_child(_xp_label)
+	xp_bar = XpBar.new()
+	xp_bar.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(xp_bar)
+	_money_label = UI.label("", 14, Color("#81c995"))
+	row.add_child(_money_label)
 	_clock_label = UI.label("", 13, Color("#e8eaed"))
 	row.add_child(_clock_label)
 	row.add_child(UI.label(" ", 13))
@@ -147,9 +156,25 @@ func _build_toast() -> void:
 func _refresh_taskbar() -> void:
 	var open := Game.open_ticket_count()
 	_tab_buttons[0].text = "Helpdesk (%d)" % open if open > 0 else "Helpdesk"
-	var next := Game.next_rank_xp()
-	var progress := "  %d / %d XP" % [Game.xp, next] if next > 0 else "  %d XP" % Game.xp
-	_xp_label.text = "%s%s   " % [Game.rank_name(), progress]
+	_money_label.text = "  " + Game.format_money(Game.money_cents) + "  "
+
+
+func _on_xp_changed(_xp: int, delta: int) -> void:
+	if delta == 0 or xp_bar == null:
+		return
+	# Floating "+13 XP" that rises from the XP bar and fades out.
+	var l := UI.label("%+d XP" % delta, 22, Color("#fbbc04") if delta > 0 else UI.RED)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 6)
+	l.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(l)
+	var start := xp_bar.get_global_rect().get_center() - global_position + Vector2(-30, -40)
+	l.position = start
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(l, "position:y", start.y - 70, 1.4).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "modulate:a", 0.0, 1.4).set_delay(0.5)
+	tw.chain().tween_callback(l.queue_free)
 
 
 func _on_ticket_added(t) -> void:

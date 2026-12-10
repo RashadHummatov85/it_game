@@ -154,9 +154,11 @@ func _build_rules_box() -> void:
 		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
 		+ "[b]Chart request[/b] (Charts)\n"
 		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
-		+ "Wrong reply: the ticket fails and you lose XP.\n"
-		+ "Not sure? [b]Ask Mid to review[/b]: it can't fail, but the ticket gives 0 XP."
-	) % [a["five"], a["four"], a["xp_per_star"], c["five"], c["four"], c["xp_per_star"]]
+		+ "[b]Ask Mid to review[/b]: safe. If it's right, Farid sends it and you get the normal XP. If not, he tells you what to fix.\n"
+		+ "[b]Reply to customer[/b] yourself: risky. Right = [b]%sx XP[/b]. Wrong = the ticket fails and you lose %sx XP.\n\n"
+		+ "You also earn %s for every minute you play. Spend it in the [b]Market[/b]."
+	) % [a["five"], a["four"], a["xp_per_star"], c["five"], c["four"], c["xp_per_star"],
+		Game.DIRECT_REPLY_MULTIPLIER, Game.DIRECT_REPLY_MULTIPLIER, Game.format_money(Game.CENTS_PER_MINUTE)]
 	v.add_child(text)
 	var ok := UI.button("Got it")
 	ok.size_flags_horizontal = SIZE_SHRINK_END
@@ -188,7 +190,7 @@ func _rebuild_list() -> void:
 		var line := "%s#%d  %s  ·  " % ["● " if t.status == Ticket.Status.NEW else "", t.id, t.requester()]
 		if t.is_open():
 			line += "Chart" if t.kind == "chart" else "Account"
-		elif t.status == Ticket.Status.SOLVED and t.stars > 0:
+		elif t.status == Ticket.Status.SOLVED:
 			line += Ticket.stars_text(t.stars)
 		else:
 			line += t.status_text()
@@ -231,8 +233,7 @@ func _show_detail() -> void:
 		_hint.text = "Create the account in Workspace Admin, then reply to the customer."
 
 	if t.status == Ticket.Status.SOLVED:
-		var rating := Ticket.stars_text(t.stars) if t.stars > 0 else "Reviewed by Mid"
-		_badge.text = "%s   %s XP   (%s)" % [rating, _signed(t.xp_result), Ticket.format_time(t.elapsed)]
+		_badge.text = "%s   %s XP   (%s%s)" % [Ticket.stars_text(t.stars), _signed(t.xp_result), Ticket.format_time(t.elapsed), ", Mid checked" if t.reviewed else ""]
 	elif t.status == Ticket.Status.FAILED:
 		_badge.text = "Failed   %s XP" % _signed(t.xp_result)
 	else:
