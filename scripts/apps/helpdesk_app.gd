@@ -131,25 +131,45 @@ func _ready() -> void:
 
 
 func _build_rules_box() -> void:
+	# Full-window overlay in front of the desk (main.gd moves it out of the monitor),
+	# with a readable panel: the rules scroll and the OK button always stays visible.
 	rules_box = ColorRect.new()
-	rules_box.color = Color(0, 0, 0, 0.45)
+	rules_box.color = Color(0, 0, 0, 0.6)
+	rules_box.theme = UI.make_screen_theme()
 	rules_box.set_anchors_preset(PRESET_FULL_RECT)
 	add_child(rules_box)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(PRESET_FULL_RECT)
-	rules_box.add_child(center)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(PRESET_FULL_RECT)
+	for side in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 250)
+	for side in ["top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 40)
+	rules_box.add_child(margin)
 	var card := UI.card()
-	card.custom_minimum_size = Vector2(620, 0)
-	center.add_child(card)
+	margin.add_child(card)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	card.add_child(v)
-	v.add_child(UI.label("Welcome to the Helpdesk, Junior!", 18))
+	var title_row := HBoxContainer.new()
+	var title := UI.label("Welcome to the Helpdesk, Junior!", 22)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	title_row.add_child(title)
+	var close := UI.button("X", true)
+	close.pressed.connect(func(): rules_box.visible = false)
+	title_row.add_child(close)
+	v.add_child(title_row)
+	# The rules scroll; the OK button below always stays visible.
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
 	var text := RichTextLabel.new()
 	text.bbcode_enabled = true
 	text.fit_content = true
-	text.add_theme_font_size_override("normal_font_size", 14)
-	text.add_theme_font_size_override("bold_font_size", 14)
+	text.size_flags_horizontal = SIZE_EXPAND_FILL
+	text.add_theme_font_size_override("normal_font_size", 17)
+	text.add_theme_font_size_override("bold_font_size", 17)
+	scroll.add_child(text)
 	var a: Dictionary = Game.SCORING["account"]
 	var c: Dictionary = Game.SCORING["chart"]
 	text.text = (
@@ -164,8 +184,8 @@ func _build_rules_box() -> void:
 		+ "You also earn %s for every minute you play. Spend it in the [b]Market[/b]."
 	) % [Game.AUTO_REPLY_LIMIT, a["five"], a["four"], a["xp_per_star"], c["five"], c["four"], c["xp_per_star"],
 		Game.DIRECT_REPLY_MULTIPLIER, Game.DIRECT_REPLY_MULTIPLIER, Game.format_money(Game.CENTS_PER_MINUTE)]
-	v.add_child(text)
-	var ok := UI.button("Got it")
+	var ok := UI.button("OK, let's start")
+	ok.add_theme_font_size_override("font_size", 17)
 	ok.size_flags_horizontal = SIZE_SHRINK_END
 	ok.pressed.connect(func(): rules_box.visible = false)
 	v.add_child(ok)

@@ -26,6 +26,11 @@ func _ready() -> void:
 	desk_items.set_anchors_preset(PRESET_FULL_RECT)
 	add_child(desk_items)
 
+	# The rules panel is shown over the whole window, in front of the monitor.
+	var rules: Control = screen.helpdesk.rules_box
+	rules.reparent(self)
+	rules.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+
 	music = MusicPlayer.new()
 	add_child(music)
 	screen.set_music(music)
