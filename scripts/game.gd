@@ -39,6 +39,9 @@ const SCORING := {
 	"flow": {"five": 60.0, "four": 120.0, "xp_per_star": 4, "wrong": -8},
 }
 
+var save_path := "user://save.json"  # Tests use a different file.
+const AUTOSAVE_EVERY := 30.0
+
 const AUTO_REPLY := "Thanks for contacting IT support. We will solve your problem and get back to you."
 
 ## XP needed for each rank. Only "Junior" is playable for now; the others are just labels.
@@ -57,7 +60,9 @@ var money_cents := 0.0
 var owned_items: Array[String] = []
 var placed_items: Array[String] = []  # Owned items currently on the desk.
 var play_time := 0.0  # Seconds played; every full minute pays CENTS_PER_MINUTE.
-var running := true
+var running := false  # Turned on by the game scene; off in the main menu.
+var show_rules_on_start := true  # New game: show the rules. Continue: skip them.
+var _autosave_in := AUTOSAVE_EVERY
 var next_ticket_in := FIRST_TICKET_DELAY
 var _next_id := 1001
 
@@ -66,6 +71,10 @@ func _process(delta: float) -> void:
 	if not running:
 		return
 	play_time += delta
+	_autosave_in -= delta
+	if _autosave_in <= 0.0:
+		_autosave_in = AUTOSAVE_EVERY
+		save_progress()
 	if play_time >= 60.0:
 		play_time -= 60.0
 		add_money(CENTS_PER_MINUTE)
@@ -509,7 +518,55 @@ func _add_xp(amount: int) -> void:
 	xp_changed.emit(xp, xp - before)
 
 
-## Clears everything (used by tests and a future "new shift" button).
+# ---------------------------------------------------------------- save / load
+# Saved: XP, wallet, accessories and play time. Tickets, accounts, charts and flows are
+# part of the current shift and start fresh. (guess)
+
+func has_save() -> bool:
+	return FileAccess.file_exists(save_path)
+
+
+func save_progress() -> void:
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({
+		"version": 1,
+		"xp": xp,
+		"money_cents": money_cents,
+		"owned_items": owned_items,
+		"placed_items": placed_items,
+		"play_time": play_time,
+	}, "  "))
+
+
+func load_progress() -> bool:
+	if not has_save():
+		return false
+	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if not data is Dictionary:
+		return false
+	reset()
+	xp = int(data.get("xp", 0))
+	money_cents = float(data.get("money_cents", 0.0))
+	owned_items.assign(data.get("owned_items", []))
+	placed_items.assign(data.get("placed_items", []))
+	play_time = float(data.get("play_time", 0.0))
+	return true
+
+
+func new_game() -> void:
+	reset()
+	show_rules_on_start = true
+	save_progress()
+
+
+func continue_game() -> bool:
+	show_rules_on_start = false
+	return load_progress()
+
+
+## Clears everything (used by New Game and tests).
 func reset() -> void:
 	xp = 0
 	tickets.clear()
@@ -520,5 +577,6 @@ func reset() -> void:
 	owned_items.clear()
 	placed_items.clear()
 	play_time = 0.0
+	_autosave_in = AUTOSAVE_EVERY
 	next_ticket_in = FIRST_TICKET_DELAY
 	_next_id = 1001

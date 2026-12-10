@@ -10,10 +10,13 @@ var _fails := 0
 
 
 func _ready() -> void:
+	Game.save_path = "user://test_save.json"  # Never touch the real save.
 	Game.running = false
 	var main: Control = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	await get_tree().process_frame
+	_check(Game.running, "game scene starts the game clock")
+	Game.running = false
 	var screen = main.screen
 	var hd = screen.helpdesk
 
@@ -227,7 +230,33 @@ func _ready() -> void:
 	flow_app.canvas.connect_blocks(lone, lake)
 	_check(Game.deploy_flow(flow_app.canvas.nodes, flow_app.canvas.edges) != "", "unnamed source rejected")
 
+	# 11. Pause menu stops the game; save and load keep progress.
+	Game.running = true
+	main.pause_menu.open()
+	_check(get_tree().paused and main.pause_menu.visible, "pause menu pauses the game")
+	Game.spawn_ticket("account")
+	var paused_t = Game.tickets[-1]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(paused_t.age == 0.0, "ticket timers stop while paused")
+	main.pause_menu.close()
+	_check(not get_tree().paused, "resume")
+	Game.running = false
+	Game.xp = 42
+	Game.money_cents = 1.5
+	Game.save_progress()
+	Game.reset()
+	_check(Game.continue_game() and Game.xp == 42 and is_equal_approx(Game.money_cents, 1.5) and Game.owned_items.has("cat"), "save and load progress")
+	_check(not Game.show_rules_on_start, "continue skips the rules")
+	var menu = load("res://scenes/menu.tscn").instantiate()
+	add_child(menu)
+	await get_tree().process_frame
+	_check(menu.continue_btn.visible, "main menu offers Continue when a save exists")
+	Game.running = false
+	menu.queue_free()
+
 	# 8. Duplicate account rejected, XP never below zero.
+	Game.create_account("Slow", "Poke", "slow.poke", "HR")
 	_check(Game.create_account("Slow", "Poke", "slow.poke", "HR") != "", "duplicate rejected")
 	Game.xp = 0
 	Game._add_xp(-5)

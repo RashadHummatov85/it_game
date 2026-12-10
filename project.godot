@@ -7,12 +7,14 @@ config_version=5
 
 config/name="IT Helpdesk"
 config/description="Start as a junior helpdesk agent and solve customer tickets before time runs out."
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 
 [autoload]
 
 Game="*res://scripts/game.gd"
+Music="*res://scripts/music_player.gd"
+Settings="*res://scripts/settings.gd"
 
 [display]
 

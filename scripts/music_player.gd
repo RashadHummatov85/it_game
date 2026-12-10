@@ -1,4 +1,5 @@
-## Plays calm background music on a loop. Volume and mute are controlled from the taskbar.
+## Plays calm background music on a loop (autoload named "Music", keeps playing in menus and pause).
+## Volume and mute are set from the taskbar or Settings, and saved by the Settings autoload.
 extends Node
 
 ## Add more tracks here (CC0 / public domain only, and list them in audio/music/LICENSES.md).
@@ -15,6 +16,7 @@ var _index := 0
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	player = AudioStreamPlayer.new()
 	add_child(player)
 	player.finished.connect(_next)

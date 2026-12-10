@@ -10,16 +10,22 @@ The full vision (roles, review flow, multiplayer, XP rules) is in [docs/DESIGN.m
 
 ## How to play
 
-The game starts on the in-game **desktop**. Click an icon to open an app. Switching apps
+The game opens on the **main menu**: Continue (your saved XP, money and accessories),
+New game, Settings (music volume and mute, fullscreen, window size, controls), Credits and Quit.
+Progress autosaves every 30 seconds and when you leave through the pause menu.
+
+In the game you start on the in-game **desktop**. Click an icon to open an app. Switching apps
 (Alt+Tab would leave the game, so the game has its own keys):
 
 | Key | Does |
 |---|---|
 | F1 / F2 / F3 / F4 / F5 | Helpdesk / Workspace Admin / Charts / Flow Studio / Market |
 | Ctrl+Tab (Ctrl+Shift+Tab) | Next (previous) open app, with a small switcher popup |
-| Esc | Back to the desktop |
+| Esc | Back to the desktop; on the desktop it opens the **pause menu** |
 
 You can also click the apps in the taskbar, or the – and × buttons on each window.
+The **II Menu** button in the taskbar also opens the pause menu (Resume, Settings, Save and go to main menu,
+Save and quit). Everything, including ticket timers, stops while paused; the music keeps playing.
 
 A new ticket arrives about every 50 seconds (the first one after 5 seconds). There is no deadline,
 but you are rated on speed. A **Rating rules** box explains this when you start (reopen it with
@@ -64,7 +70,9 @@ To add tracks, see [audio/music/LICENSES.md](audio/music/LICENSES.md) (CC0 / pub
 
 | Path | What it is |
 |---|---|
-| `scenes/main.tscn` | Main scene (the desk) |
+| `scenes/menu.tscn` | Main menu (the game starts here) |
+| `scenes/main.tscn` | The game (the desk) |
+| `scripts/ui/` | Main menu, pause menu, settings and credits |
 | `scripts/game.gd` | Game state: tickets, accounts, XP. Tuning values at the top |
 | `scripts/desk_art.gd` | Desk, monitor, cactus drawn with shapes |
 | `scripts/screen_os.gd` | The computer inside the monitor (taskbar, app switching) |

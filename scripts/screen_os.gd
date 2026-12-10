@@ -4,8 +4,10 @@
 ## Switching apps without Alt+Tab (which would leave the game):
 ##   F1-F5        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market
 ##   Ctrl+Tab     next open app (Ctrl+Shift+Tab: previous)
-##   Esc          back to the desktop
+##   Esc          back to the desktop (on the desktop: pause menu)
 extends Control
+
+signal menu_requested
 
 const UI = preload("res://scripts/ui_kit.gd")
 const Ticket = preload("res://scripts/ticket.gd")
@@ -322,6 +324,16 @@ func _build_taskbar() -> void:
 	start.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
 	start.pressed.connect(show_desktop)
 	row.add_child(start)
+	var menu := Button.new()
+	menu.text = "II Menu"
+	menu.tooltip_text = "Pause menu (Esc on the desktop)"
+	menu.focus_mode = FOCUS_NONE
+	menu.add_theme_font_size_override("font_size", 13)
+	menu.add_theme_color_override("font_color", Color("#e8eaed"))
+	menu.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 3))
+	menu.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	menu.pressed.connect(func(): menu_requested.emit())
+	row.add_child(menu)
 	_task_row = HBoxContainer.new()
 	_task_row.add_theme_constant_override("separation", 4)
 	row.add_child(_task_row)
@@ -431,6 +443,7 @@ func set_music(music: Node) -> void:
 func _refresh_music_ui() -> void:
 	if _music == null:
 		return
+	volume_slider.set_value_no_signal(_music.volume)
 	music_btn.text = "Music: off" if _music.muted else "Music"
 	music_btn.modulate = Color(1, 1, 1, 0.55) if _music.muted else Color.WHITE
 

@@ -6,6 +6,18 @@ Target: Steam, built with Godot 4 (GodotSteam later for multiplayer and achievem
 
 Items marked **(guess)** are my assumptions, not decided yet.
 
+## Game shell
+- **Main menu**: Continue (shown when a save exists), New game (asks once before erasing a save),
+  Settings, Credits, Quit.
+- **Pause menu**: Esc on the desktop (Esc inside an app goes to the desktop first) or "II Menu" in the
+  taskbar. Resume, Settings, Save and go to main menu, Save and quit. The game and all ticket timers
+  stop while paused; music keeps playing.
+- **Settings** (saved in user://settings.cfg): music volume, mute, fullscreen, window size
+  (1280×720, 1600×900, 1920×1080), list of controls.
+- **Save** (user://save.json): XP, wallet, accessories. Autosave every 30 s. Tickets, accounts, charts and
+  flows are part of a shift and start fresh **(guess)**.
+- **Credits**: Godot (MIT), music (CC0, made for the game), all art drawn in code.
+
 ## The in-game computer
 - The game starts on a **desktop** with app icons (Helpdesk, Workspace Admin, Charts, Flow Studio, Market).
   Apps open as windows with – (minimize) and × (close); open apps show in the taskbar.
