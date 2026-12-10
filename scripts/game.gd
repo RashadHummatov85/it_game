@@ -203,6 +203,8 @@ func _check_chart(t) -> Array[String]:
 	return problems
 
 
+## A flow must match exactly what the customer asked: the same blocks (with the same names),
+## connected the same way. Extra blocks or connections make it wrong.
 func _check_flow(t) -> Array[String]:
 	var problems: Array[String] = []
 	var chains: Array = Company.FLOW_SCENARIOS[t.flow_scenario]["chains"]
@@ -210,16 +212,57 @@ func _check_flow(t) -> Array[String]:
 		problems.append("I don't see any deployed flow. Did you press Deploy?")
 		return problems
 	for f in flows:
-		if chains.all(func(chain): return _flow_has_chain(f, chain)):
+		if _flow_problems(f, chains).is_empty():
 			return problems
-	# Explain what is missing in the most recent flow.
-	var last: Dictionary = flows[-1]
+	return _flow_problems(flows[-1], chains)
+
+
+func _flow_key(type: String, label: String) -> String:
+	return type + "|" + label.strip_edges().to_lower()
+
+
+func _flow_problems(f: Dictionary, chains: Array) -> Array[String]:
+	var problems: Array[String] = []
+	# Required blocks and connections, from the scenario's chains.
+	var want_nodes := {}
+	var want_edges := {}
 	for chain in chains:
-		if not _flow_has_chain(last, chain):
-			var steps: Array[String] = []
-			for step in chain:
-				steps.append(Company.flow_step_text(step))
-			problems.append("The flow doesn't do this part: %s." % " → ".join(steps))
+		for i in chain.size():
+			want_nodes[_flow_key(chain[i][0], chain[i][1])] = chain[i]
+			if i > 0:
+				want_edges[_flow_key(chain[i - 1][0], chain[i - 1][1]) + ">" + _flow_key(chain[i][0], chain[i][1])] = true
+	# What the player deployed.
+	var key_of := {}
+	var have_nodes := {}
+	var extra: Array[String] = []
+	for n in f["nodes"]:
+		var need: String = Company.FLOW_BLOCKS[n["type"]]["label"]
+		var k := _flow_key(n["type"], n["label"] if need != "" else "")
+		key_of[n["id"]] = k
+		if have_nodes.has(k) or not want_nodes.has(k):
+			extra.append(Company.flow_step_text([n["type"], n["label"] if need != "" else ""]))
+		have_nodes[k] = true
+	var have_edges := {}
+	for e in f["edges"]:
+		have_edges[key_of.get(e[0], "?") + ">" + key_of.get(e[1], "?")] = true
+	var missing: Array[String] = []
+	for k in want_nodes:
+		if not have_nodes.has(k):
+			missing.append(Company.flow_step_text(want_nodes[k]))
+	if not missing.is_empty():
+		problems.append("These blocks are missing: %s." % ", ".join(missing))
+	if not extra.is_empty():
+		problems.append("There are blocks I didn't ask for: %s." % ", ".join(extra))
+	if missing.is_empty() and extra.is_empty():
+		var wrong_links := false
+		for k in want_edges:
+			if not have_edges.has(k):
+				wrong_links = true
+		for k in have_edges:
+			if not want_edges.has(k):
+				wrong_links = true
+		if wrong_links:
+			problems.append("The blocks are right, but they are not connected in the order I asked for.")
 	return problems
 
 

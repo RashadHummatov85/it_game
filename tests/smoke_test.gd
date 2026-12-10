@@ -209,6 +209,15 @@ func _ready() -> void:
 			_check(Game.check_ticket(ft).size() == 1, "half-connected flow is wrong")
 		flow_app.deploy_btn.pressed.emit()
 		_check(Game.check_ticket(ft).is_empty(), "flow scenario %d solvable: %s" % [i, Game.check_ticket(ft)])
+		if i == 1:
+			# An extra block the customer didn't ask for makes it wrong.
+			var extra_block = flow_app.add_block_at_free_spot("validate")
+			flow_app.canvas.connect_blocks(made.values()[1], extra_block)
+			Game.flows.clear()
+			flow_app.deploy_btn.pressed.emit()
+			var probs: Array = Game.check_ticket(ft)
+			_check(probs.size() == 1 and probs[0].contains("didn't ask for"), "extra block is wrong: %s" % [probs])
+			flow_app.canvas.remove_block(extra_block)
 	_check(Company.FLOW_BLOCKS.size() >= 15, "at least 15 flow blocks")
 	_check(Game.deploy_flow([], []) != "", "empty flow rejected")
 	flow_app.canvas.clear_all()

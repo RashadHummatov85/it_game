@@ -38,7 +38,8 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
    - **Data flow request**: open **Flow Studio**. Drag blocks (18 kinds: sources, a trigger,
      processing steps, destinations) from the left onto the canvas, connect them by dragging from a
      block's right dot to the next block, click source/destination blocks and type their name
-     (e.g. `petrolink`, `Finance`), then press **Deploy flow**. Right-click deletes a block or a connection.
+     (e.g. `petrolink`, `Finance`), then press **Deploy flow**. The flow must be exactly what the customer asked: no extra blocks.
+     Right-click deletes a block or a connection.
 4. Back in Helpdesk, either:
    - **Ask Mid to review** (safe): Farid checks it (his message pops up at the top of the monitor for
      5 seconds). If it's right, he sends it and you get the normal star XP. If not, fix it and try again.
