@@ -6,7 +6,9 @@ const Company = preload("res://scripts/company.gd")
 const FlowCanvas = preload("res://scripts/apps/flow_canvas.gd")
 
 var canvas: Control
-var name_edit: LineEdit
+var palette: Control
+var bottom_bar: Control
+var label_option: OptionButton
 var deploy_btn: Button
 var _selected_label: Label
 var _status: Label
@@ -51,7 +53,7 @@ func _ready() -> void:
 
 	var header := PanelContainer.new()
 	header.add_theme_stylebox_override("panel", UI.box(UI.ORANGE, 0, Color.TRANSPARENT, 0, 6))
-	header.add_child(UI.label("Flow Studio  ·  Build data pipelines", 16, Color.WHITE))
+	header.add_child(UI.label("Flow Studio  ·  Move data from our clients to our teams", 16, Color.WHITE))
 	root.add_child(header)
 
 	var body := HBoxContainer.new()
@@ -59,7 +61,8 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 0)
 	root.add_child(body)
 
-	body.add_child(_build_palette())
+	palette = _build_palette()
+	body.add_child(palette)
 
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -81,14 +84,14 @@ func _ready() -> void:
 	_selected_label = UI.label("No block selected", 13, UI.TEXT_MUTED)
 	_selected_label.custom_minimum_size = Vector2(130, 0)
 	row.add_child(_selected_label)
-	name_edit = LineEdit.new()
-	name_edit.placeholder_text = "name (source or department)"
-	name_edit.size_flags_horizontal = SIZE_EXPAND_FILL
-	name_edit.editable = false
-	name_edit.text_changed.connect(func(t): if canvas.selected != null: canvas.set_label(canvas.selected, t))
-	row.add_child(name_edit)
+	label_option = OptionButton.new()
+	label_option.size_flags_horizontal = SIZE_EXPAND_FILL
+	label_option.disabled = true
+	label_option.item_selected.connect(_on_label_picked)
+	row.add_child(label_option)
 	var del := UI.button("Delete", true)
-	del.pressed.connect(func(): if canvas.selected != null: canvas.remove_block(canvas.selected))
+	del.tooltip_text = "Delete the selected block or connection (Delete key)"
+	del.pressed.connect(func(): canvas.delete_selected())
 	row.add_child(del)
 	var clear := UI.button("Clear", true)
 	clear.pressed.connect(func():
@@ -99,9 +102,10 @@ func _ready() -> void:
 	deploy_btn.pressed.connect(_on_deploy)
 	row.add_child(deploy_btn)
 	v.add_child(row)
-	_status = UI.label("Right-click a block or a connection's middle dot to delete it.", 12, UI.TEXT_MUTED)
+	_status = UI.label("Wrong connection? Click the wire, then its red × (or press Delete).", 12, UI.TEXT_MUTED)
 	v.add_child(_status)
 	right.add_child(bar)
+	bottom_bar = bar
 
 
 func _build_palette() -> Control:
@@ -124,7 +128,7 @@ func _build_palette() -> Control:
 		var b := PaletteBlock.new()
 		b.block_type = type
 		b.text = info["name"]
-		b.tooltip_text = "Drag onto the canvas (or click to add)"
+		b.tooltip_text = info["tip"] + "\nDrag onto the canvas, or click to add."
 		b.focus_mode = FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.mouse_default_cursor_shape = CURSOR_DRAG
@@ -138,28 +142,43 @@ func _build_palette() -> Control:
 	return panel
 
 
-## Clicking a palette block adds it at the next free spot (drag and drop also works).
+## Clicking a palette block adds it: to the right of the selected block (and connected to it),
+## or at the next free spot. Drag and drop also works.
 func add_block_at_free_spot(type: String) -> Dictionary:
-	var i: int = canvas.nodes.size()
-	var pos := Vector2(20 + (i % 4) * 160, 20 + (i / 4 % 5) * 70)
+	var pos: Vector2
+	if canvas.selected != null:
+		pos = canvas.selected["pos"] + Vector2(175, 0)
+		if pos.x + canvas.NODE_SIZE.x > canvas.size.x - 10:
+			pos = Vector2(20, canvas.selected["pos"].y + 75)
+	else:
+		var i: int = canvas.nodes.size()
+		pos = Vector2(20 + (i % 3) * 175, 20 + (i / 3 % 5) * 75)
 	return canvas.add_block(type, pos)
 
 
 func _on_selection_changed(n) -> void:
+	label_option.clear()
 	if n == null:
 		_selected_label.text = "No block selected"
-		name_edit.editable = false
-		name_edit.text = ""
-		name_edit.placeholder_text = "click a block to name it"
+		label_option.disabled = true
+		label_option.add_item("click a block")
 		return
 	var info: Dictionary = Company.FLOW_BLOCKS[n["type"]]
 	_selected_label.text = "Selected: " + info["name"]
-	var need: String = info["label"]
-	name_edit.editable = need != ""
-	name_edit.text = n["label"]
-	name_edit.placeholder_text = ("type the %s name" % need) if need != "" else "this block needs no name"
-	if need != "":
-		name_edit.grab_focus()
+	var options := Company.flow_label_options(n["type"])
+	label_option.disabled = options.is_empty()
+	if options.is_empty():
+		label_option.add_item("nothing to pick for this block")
+		return
+	label_option.add_item("Choose a %s..." % info["label"])
+	for o in options:
+		label_option.add_item(o)
+	label_option.select(maxi(0, options.find(n["label"]) + 1))
+
+
+func _on_label_picked(index: int) -> void:
+	if canvas.selected != null and index > 0:
+		canvas.set_label(canvas.selected, label_option.get_item_text(index))
 
 
 func _on_deploy() -> void:

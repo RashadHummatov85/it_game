@@ -6,6 +6,8 @@ const Ticket = preload("res://scripts/ticket.gd")
 
 ## Asks the screen to switch app: "admin" or "charts".
 signal open_app_requested(app_name: String)
+## The player opened a ticket (used to show first-time help).
+signal ticket_opened(ticket)
 
 var _rows: VBoxContainer
 var _row_widgets := []  # [{ "ticket", "button", "auto" }]
@@ -200,6 +202,8 @@ func select_ticket(t) -> void:
 	if t != null:
 		Game.mark_opened(t)
 	_rebuild_list()
+	if t != null:
+		ticket_opened.emit(t)
 
 
 func _process(delta: float) -> void:

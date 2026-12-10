@@ -22,6 +22,7 @@ func _ready() -> void:
 
 	# 1. Account ticket through the UI: auto-reply from the queue, open, create account, reply fast.
 	Game.reset()
+	Game.seen_tutorials.assign(["desktop", "account", "chart", "flow"])  # Help tested separately below.
 	var t = Game.spawn_ticket("account")
 	_check(t.status == Ticket.Status.NEW, "new ticket is NEW")
 	var auto_btn: Button = hd.auto_reply_button_for(t)
@@ -201,7 +202,8 @@ func _ready() -> void:
 				var key: String = step[0] + "|" + step[1]
 				if not made.has(key):
 					made[key] = flow_app.add_block_at_free_spot(step[0])
-					flow_app.canvas.set_label(made[key], step[1].to_upper())
+					flow_app.canvas.set_label(made[key], step[1])
+					_check(step[1] == "" or Company.flow_label_options(step[0]).has(step[1]), "scenario name %s is in the pick list" % step[1])
 				if prev != null:
 					flow_app.canvas.connect_blocks(prev, made[key])
 				prev = made[key]
@@ -222,6 +224,19 @@ func _ready() -> void:
 			_check(probs.size() == 1 and probs[0].contains("didn't ask for"), "extra block is wrong: %s" % [probs])
 			flow_app.canvas.remove_block(extra_block)
 	_check(Company.FLOW_BLOCKS.size() >= 15, "at least 15 flow blocks")
+	# Selecting a wire and deleting it.
+	flow_app.canvas.clear_all()
+	var w1 = flow_app.add_block_at_free_spot("csv")
+	var w2 = flow_app.add_block_at_free_spot("filter")
+	_check(flow_app.canvas.edges.size() == 1, "new block auto-connects to the selected one")
+	flow_app.canvas.select_edge(flow_app.canvas.edges[0])
+	flow_app.canvas.delete_selected()
+	_check(flow_app.canvas.edges.is_empty() and flow_app.canvas.nodes.size() == 2, "a wrong connection can be deleted")
+	flow_app.canvas.select(w1)
+	flow_app.label_option.select(2)
+	flow_app.label_option.item_selected.emit(2)
+	_check(w1["label"] == Company.CLIENTS[1], "client picked from the list")
+	flow_app.canvas.select(null)
 	_check(Game.deploy_flow([], []) != "", "empty flow rejected")
 	flow_app.canvas.clear_all()
 	var lone = flow_app.add_block_at_free_spot("database")
@@ -254,6 +269,31 @@ func _ready() -> void:
 	_check(menu.continue_btn.visible, "main menu offers Continue when a save exists")
 	Game.running = false
 	menu.queue_free()
+
+	# 12. Guided help: arrow to Helpdesk, then steps the first time a ticket type is opened.
+	Game.seen_tutorials.clear()
+	screen.show_desktop()
+	screen.start_desktop_help()
+	_check(screen.tutorial.visible and screen.tutorial.tutorial_id == "desktop", "help points at the Helpdesk icon")
+	screen._icons["helpdesk"].pressed.emit()
+	await get_tree().process_frame
+	_check(Game.seen_tutorials.has("desktop"), "opening Helpdesk finishes the desktop help")
+	for kind in ["account", "chart", "flow"]:
+		var ht = Game.spawn_ticket(kind)
+		hd.select_ticket(ht)
+		_check(screen.tutorial.visible and screen.tutorial.tutorial_id == kind, "first %s ticket shows help" % kind)
+		var shown_apps := {}
+		for k in 12:
+			if not screen.tutorial.visible:
+				break
+			await get_tree().process_frame
+			var r: Rect2 = screen.tutorial._target_rect()
+			_check(r.size != Vector2.ZERO, "%s help step %d points at something" % [kind, screen.tutorial.index + 1])
+			shown_apps[screen.current_app] = true
+			screen.tutorial._next_btn.pressed.emit()
+		_check(Game.seen_tutorials.has(kind) and not screen.tutorial.visible, "%s help finished" % kind)
+		hd.select_ticket(Game.spawn_ticket(kind))
+		_check(not screen.tutorial.visible, "%s help only shows once" % kind)
 
 	# 8. Duplicate account rejected, XP never below zero.
 	Game.create_account("Slow", "Poke", "slow.poke", "HR")

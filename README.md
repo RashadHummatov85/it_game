@@ -27,7 +27,10 @@ You can also click the apps in the taskbar, or the – and × buttons on each wi
 The **II Menu** button in the taskbar also opens the pause menu (Resume, Settings, Save and go to main menu,
 Save and quit). Everything, including ticket timers, stops while paused; the music keeps playing.
 
-A new ticket arrives about every 50 seconds (the first one after 5 seconds). There is no deadline,
+The first time you play, a yellow arrow points at the Helpdesk icon, and the first time you open each
+kind of ticket, yellow help notes with arrows walk you through it step by step (you can skip them).
+
+A new ticket arrives every minute (the first one after 5 seconds). There is no deadline,
 but you are rated on speed. A **Rating rules** box explains this when you start (reopen it with
 **? Rating rules** in the Helpdesk header).
 
@@ -41,11 +44,12 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
      (customer says "Source: petrolink, Data tag: HBO14OIL_IMPORT", you type `petrolink/HBO14OIL_IMPORT`).
      Pick the chart type (10 kinds) and the period (8 periods, or **Default** when the customer
      didn't mention one), then press **Build chart**.
-   - **Data flow request**: open **Flow Studio**. Drag blocks (18 kinds: sources, a trigger,
-     processing steps, destinations) from the left onto the canvas, connect them by dragging from a
-     block's right dot to the next block, click source/destination blocks and type their name
-     (e.g. `petrolink`, `Finance`), then press **Deploy flow**. The flow must be exactly what the customer asked: no extra blocks.
-     Right-click deletes a block or a connection.
+   - **Data flow request**: open **Flow Studio**. Drag blocks onto the canvas (or click them): blue
+     "Get data from" blocks, a purple Timer, orange "Do something" blocks and green "Send to" blocks.
+     If a block is selected, the next one you add is connected after it automatically. You can also drag
+     from a block's right dot to the next block. Click a blue or green block and pick the client company
+     or department from the list, then press **Deploy flow**. The flow must be exactly what the customer
+     asked: no extra blocks. Wrong connection? Click the wire, then its red ×, or press Delete.
 4. Back in Helpdesk, either:
    - **Ask Mid to review** (safe): Farid checks it (his message pops up at the top of the monitor for
      5 seconds). If it's right, he sends it and you get the normal star XP. If not, fix it and try again.
@@ -55,7 +59,7 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
 |---|---|---|---|---|
 | Account request | under 30 s | under 60 s | customer picks 1 to 3 stars | 2 per star, wrong -5 (x1.25 on direct reply) |
 | Chart request | under 45 s | under 90 s | customer picks 1 to 3 stars | 3 per star, wrong -6 (x1.25 on direct reply) |
-| Data flow request | under 60 s | under 120 s | customer picks 1 to 3 stars | 4 per star, wrong -8 (x1.25 on direct reply) |
+| Data flow request | under 90 s | under 150 s | customer picks 1 to 3 stars | 4 per star, wrong -8 (x1.25 on direct reply) |
 
 The big XP bar in the taskbar fills up when you earn XP. You also earn **0.5 cent per minute** played.
 Spend it in the **Market** app on desk accessories (the first one is a sleeping cat). Click an

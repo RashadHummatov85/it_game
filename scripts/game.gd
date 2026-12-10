@@ -16,7 +16,7 @@ signal items_changed
 
 # --- Tuning (times in seconds). Change these to make the game easier or harder. ---
 const FIRST_TICKET_DELAY := 5.0
-const TICKET_INTERVAL := 50.0  # A new ticket every 50 s. The player never sees this timer.
+const TICKET_INTERVAL := 60.0  # A new ticket every minute. The player never sees this timer.
 const MID_NAME := "Farid (Mid)"
 const AUTO_REPLY_LIMIT := 10.0  # Send the auto-reply within this many seconds of a ticket arriving...
 const MISSED_AUTO_REPLY_FACTOR := 0.5  # ...or the XP you earn from that ticket is halved.
@@ -36,7 +36,7 @@ const MARKET_ITEMS := {
 const SCORING := {
 	"account": {"five": 30.0, "four": 60.0, "xp_per_star": 2, "wrong": -5},
 	"chart": {"five": 45.0, "four": 90.0, "xp_per_star": 3, "wrong": -6},
-	"flow": {"five": 60.0, "four": 120.0, "xp_per_star": 4, "wrong": -8},
+	"flow": {"five": 90.0, "four": 150.0, "xp_per_star": 4, "wrong": -8},
 }
 
 var save_path := "user://save.json"  # Tests use a different file.
@@ -59,6 +59,7 @@ var flows: Array[Dictionary] = []  # Deployed flows: {"nodes": [{id, type, label
 var money_cents := 0.0
 var owned_items: Array[String] = []
 var placed_items: Array[String] = []  # Owned items currently on the desk.
+var seen_tutorials: Array[String] = []  # Help already shown: "desktop", "account", "chart", "flow".
 var play_time := 0.0  # Seconds played; every full minute pays CENTS_PER_MINUTE.
 var running := false  # Turned on by the game scene; off in the main menu.
 var show_rules_on_start := true  # New game: show the rules. Continue: skip them.
@@ -305,11 +306,11 @@ func deploy_flow(nodes: Array, edges: Array) -> String:
 	if nodes.is_empty():
 		return "The canvas is empty. Drag blocks from the left onto it."
 	if edges.is_empty():
-		return "Connect the blocks first: drag from a block's right dot to another block."
+		return "Connect the blocks first: drag from a block's right dot to the next block."
 	for n in nodes:
 		var need: String = Company.FLOW_BLOCKS[n["type"]]["label"]
 		if need != "" and String(n["label"]).strip_edges().is_empty():
-			return "%s block needs a %s name. Click it and type the name below." % [Company.FLOW_BLOCKS[n["type"]]["name"], need]
+			return "Pick a %s for the %s block: click it and choose from the list below." % [need, Company.FLOW_BLOCKS[n["type"]]["name"]]
 	var copy_nodes: Array = []
 	for n in nodes:
 		copy_nodes.append({"id": n["id"], "type": n["type"], "label": String(n["label"]).strip_edges()})
@@ -537,6 +538,7 @@ func save_progress() -> void:
 		"owned_items": owned_items,
 		"placed_items": placed_items,
 		"play_time": play_time,
+		"seen_tutorials": seen_tutorials,
 	}, "  "))
 
 
@@ -552,6 +554,7 @@ func load_progress() -> bool:
 	owned_items.assign(data.get("owned_items", []))
 	placed_items.assign(data.get("placed_items", []))
 	play_time = float(data.get("play_time", 0.0))
+	seen_tutorials.assign(data.get("seen_tutorials", []))
 	return true
 
 
@@ -576,6 +579,7 @@ func reset() -> void:
 	money_cents = 0.0
 	owned_items.clear()
 	placed_items.clear()
+	seen_tutorials.clear()
 	play_time = 0.0
 	_autosave_in = AUTOSAVE_EVERY
 	next_ticket_in = FIRST_TICKET_DELAY

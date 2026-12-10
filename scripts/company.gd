@@ -108,85 +108,98 @@ static func random_source_tag() -> Array:
 	return [source, tag]
 
 
-## Blocks for the Flow Studio app. "label": what the player must type on the block
-## ("source" = data source name, "department" = who receives it, "" = nothing).
+## Blocks for the Flow Studio app, with plain-language names.
+## "label": what the player picks on the block from a list
+## ("client" = which client company the data comes from, "department" = who gets it, "" = nothing).
 const FLOW_BLOCKS := {
-	"database": {"name": "Database", "group": "Sources", "label": "source"},
-	"api": {"name": "API", "group": "Sources", "label": "source"},
-	"csv": {"name": "CSV File", "group": "Sources", "label": "source"},
-	"sensor": {"name": "IoT Sensor", "group": "Sources", "label": "source"},
-	"webhook": {"name": "Webhook", "group": "Sources", "label": "source"},
-	"schedule": {"name": "Schedule", "group": "Triggers", "label": ""},
-	"extract": {"name": "Extract", "group": "Processing", "label": ""},
-	"filter": {"name": "Filter", "group": "Processing", "label": ""},
-	"transform": {"name": "Transform", "group": "Processing", "label": ""},
-	"join": {"name": "Join", "group": "Processing", "label": ""},
-	"aggregate": {"name": "Aggregate", "group": "Processing", "label": ""},
-	"anonymize": {"name": "Anonymize", "group": "Processing", "label": ""},
-	"validate": {"name": "Validate", "group": "Processing", "label": ""},
-	"datalake": {"name": "Data Lake", "group": "Destinations", "label": "department"},
-	"dashboard": {"name": "Dashboard", "group": "Destinations", "label": "department"},
-	"email": {"name": "Email Report", "group": "Destinations", "label": "department"},
-	"alert": {"name": "Alert", "group": "Destinations", "label": "department"},
-	"archive": {"name": "Archive", "group": "Destinations", "label": ""},
+	"database": {"name": "Database", "group": "Get data from", "label": "client", "tip": "Data stored in a client's database"},
+	"api": {"name": "Online App", "group": "Get data from", "label": "client", "tip": "Data from a client's online app"},
+	"csv": {"name": "Spreadsheet", "group": "Get data from", "label": "client", "tip": "A spreadsheet file a client sends"},
+	"sensor": {"name": "Sensor", "group": "Get data from", "label": "client", "tip": "Readings from a client's sensors"},
+	"webhook": {"name": "Live Updates", "group": "Get data from", "label": "client", "tip": "Updates a client sends all the time"},
+	"schedule": {"name": "Timer", "group": "Start", "label": "", "tip": "Runs the flow every day"},
+	"extract": {"name": "Copy Data", "group": "Do something", "label": "", "tip": "Copy the data as it is"},
+	"filter": {"name": "Keep Only Some", "group": "Do something", "label": "", "tip": "Keep only the rows that matter"},
+	"transform": {"name": "Change Format", "group": "Do something", "label": "", "tip": "Change the data to our format"},
+	"join": {"name": "Combine", "group": "Do something", "label": "", "tip": "Put two data sets together"},
+	"aggregate": {"name": "Summarize", "group": "Do something", "label": "", "tip": "Make totals and summaries"},
+	"anonymize": {"name": "Hide Personal Info", "group": "Do something", "label": "", "tip": "Remove names and personal details"},
+	"validate": {"name": "Check Data", "group": "Do something", "label": "", "tip": "Throw away broken data"},
+	"datalake": {"name": "Storage", "group": "Send to", "label": "department", "tip": "Save it for a department"},
+	"dashboard": {"name": "Dashboard", "group": "Send to", "label": "department", "tip": "Show it on a department's screen"},
+	"email": {"name": "Send Email", "group": "Send to", "label": "department", "tip": "Email it to a department"},
+	"alert": {"name": "Send Alert", "group": "Send to", "label": "department", "tip": "Warn a department right away"},
+	"archive": {"name": "Archive", "group": "Send to", "label": "", "tip": "Put it away in the archive"},
 }
 
 const FLOW_GROUP_COLORS := {
-	"Sources": Color("#1a73e8"),
-	"Triggers": Color("#a142f4"),
-	"Processing": Color("#e37400"),
-	"Destinations": Color("#188038"),
+	"Get data from": Color("#1a73e8"),
+	"Start": Color("#a142f4"),
+	"Do something": Color("#e37400"),
+	"Send to": Color("#188038"),
 }
 
+## Our client companies (all made up). Picked from a list on "Get data from" blocks.
+const CLIENTS := ["Petrolink", "Caspian Retail", "BlueRiver Bank", "WareHub", "AdSync", "Medora Clinic", "Tellora Telecom", "Nimbus CRM"]
+
 ## Flow ticket scenarios. Each chain is a path of blocks that must be connected in this order:
-## [block id, required label ("" = any)]. All chains must exist in one deployed flow.
+## [block id, required client/department ("" = none)]. The flow must match exactly.
 const FLOW_SCENARIOS := [
 	{
-		"title": "Oil imports to the data lake", "department": "Finance",
-		"text": "We need the oil import numbers in our data lake. Please build a flow that takes the data from the [b]petrolink[/b] database, [b]extracts[/b] it and loads it into the [b]Finance data lake[/b].",
-		"chains": [[["database", "petrolink"], ["extract", ""], ["datalake", "Finance"]]],
+		"title": "Petrolink data to Finance", "department": "Finance",
+		"text": "Please take the data from the [b]Petrolink Database[/b], [b]Copy Data[/b], and put it in [b]Storage for Finance[/b].",
+		"chains": [[["database", "Petrolink"], ["extract", ""], ["datalake", "Finance"]]],
 	},
 	{
-		"title": "Daily leads email", "department": "Sales",
-		"text": "Every morning I want an email with a summary of new leads. On a [b]schedule[/b], read the [b]nimbuscrm API[/b], [b]aggregate[/b] the leads and send an [b]email report to Sales[/b].",
-		"chains": [[["schedule", ""], ["api", "nimbuscrm"], ["aggregate", ""], ["email", "Sales"]]],
+		"title": "Daily email from Nimbus CRM", "department": "Sales",
+		"text": "Every day ([b]Timer[/b]) take the data from the [b]Nimbus CRM Online App[/b] and [b]Send Email to Sales[/b].",
+		"chains": [[["schedule", ""], ["api", "Nimbus CRM"], ["email", "Sales"]]],
 	},
 	{
-		"title": "Shipped orders dashboard", "department": "Support",
-		"text": "Our team gets a [b]CSV file[/b] from [b]warehub[/b] with all orders. Please [b]filter[/b] it to only shipped orders and show it on the [b]Support dashboard[/b].",
-		"chains": [[["csv", "warehub"], ["filter", ""], ["dashboard", "Support"]]],
+		"title": "WareHub orders on a dashboard", "department": "Support",
+		"text": "WareHub sends us a [b]Spreadsheet[/b] of orders. [b]Keep Only Some[/b] (the shipped ones) and show them on the [b]Dashboard for Support[/b].",
+		"chains": [[["csv", "WareHub"], ["filter", ""], ["dashboard", "Support"]]],
 	},
 	{
-		"title": "Employee data without personal info", "department": "HR",
-		"text": "HR needs employee data from the [b]hrcore[/b] database in the [b]HR data lake[/b], but personal information must be hidden first ([b]anonymize[/b] it!).",
-		"chains": [[["database", "hrcore"], ["anonymize", ""], ["datalake", "HR"]]],
+		"title": "Medora Clinic data for HR", "department": "HR",
+		"text": "We need the [b]Medora Clinic Database[/b] in [b]Storage for HR[/b], but first [b]Hide Personal Info[/b]!",
+		"chains": [[["database", "Medora Clinic"], ["anonymize", ""], ["datalake", "HR"]]],
 	},
 	{
-		"title": "Server room temperature alert", "department": "Engineering",
-		"text": "The [b]IoT sensors[/b] in the [b]serverroom[/b] send temperatures. [b]Filter[/b] for readings that are too hot and send an [b]alert to Engineering[/b].",
-		"chains": [[["sensor", "serverroom"], ["filter", ""], ["alert", "Engineering"]]],
+		"title": "Tellora sensors alert", "department": "Engineering",
+		"text": "The [b]Tellora Telecom Sensor[/b] sends temperatures. [b]Keep Only Some[/b] (the too hot ones) and [b]Send Alert to Engineering[/b].",
+		"chains": [[["sensor", "Tellora Telecom"], ["filter", ""], ["alert", "Engineering"]]],
 	},
 	{
-		"title": "Deals and invoices together", "department": "Finance",
-		"text": "Please [b]join[/b] the deals from the [b]nimbuscrm API[/b] with the invoices in the [b]finops[/b] database, and show the result on the [b]Finance dashboard[/b]. (Both sources go into the same Join block.)",
-		"chains": [[["api", "nimbuscrm"], ["join", ""]], [["database", "finops"], ["join", ""]], [["join", ""], ["dashboard", "Finance"]]],
+		"title": "Caspian Retail updates", "department": "Marketing",
+		"text": "Caspian Retail sends [b]Live Updates[/b]. Please [b]Check Data[/b] and put it in [b]Storage for Marketing[/b].",
+		"chains": [[["webhook", "Caspian Retail"], ["validate", ""], ["datalake", "Marketing"]]],
 	},
 	{
-		"title": "Website events to the data lake", "department": "Marketing",
-		"text": "The [b]webstat[/b] [b]webhook[/b] sends us website events. They must be [b]validated[/b], then [b]transformed[/b] to our format, and stored in the [b]Marketing data lake[/b].",
-		"chains": [[["webhook", "webstat"], ["validate", ""], ["transform", ""], ["datalake", "Marketing"]]],
+		"title": "Archive BlueRiver Bank data", "department": "Finance",
+		"text": "Every day ([b]Timer[/b]) move old data from the [b]BlueRiver Bank Database[/b] to the [b]Archive[/b].",
+		"chains": [[["schedule", ""], ["database", "BlueRiver Bank"], ["archive", ""]]],
 	},
 	{
-		"title": "Archive old tickets", "department": "Support",
-		"text": "Our ticket database is getting full. On a [b]schedule[/b], take the old tickets from the [b]helpdesk[/b] database and move them to the [b]archive[/b].",
-		"chains": [[["schedule", ""], ["database", "helpdesk"], ["archive", ""]]],
+		"title": "AdSync report", "department": "Marketing",
+		"text": "AdSync sends a [b]Spreadsheet[/b] with ad numbers. [b]Summarize[/b] it and show it on the [b]Dashboard for Marketing[/b].",
+		"chains": [[["csv", "AdSync"], ["aggregate", ""], ["dashboard", "Marketing"]]],
 	},
 	{
-		"title": "Ad campaign report", "department": "Marketing",
-		"text": "Our ad partner sends a [b]CSV file[/b] from [b]adsync[/b]. Please [b]extract[/b] the numbers, [b]aggregate[/b] them per campaign and put them on the [b]Marketing dashboard[/b].",
-		"chains": [[["csv", "adsync"], ["extract", ""], ["aggregate", ""], ["dashboard", "Marketing"]]],
+		"title": "Caspian Retail sales email", "department": "Sales",
+		"text": "Take the data from the [b]Caspian Retail Online App[/b], [b]Change Format[/b] to ours, and [b]Send Email to Sales[/b].",
+		"chains": [[["api", "Caspian Retail"], ["transform", ""], ["email", "Sales"]]],
 	},
 ]
+
+
+static func flow_label_options(block_type: String) -> Array:
+	match FLOW_BLOCKS[block_type]["label"]:
+		"client":
+			return CLIENTS
+		"department":
+			return DEPARTMENTS
+	return []
 
 
 static func flow_step_text(step: Array) -> String:

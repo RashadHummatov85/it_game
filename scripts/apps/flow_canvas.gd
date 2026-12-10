@@ -2,7 +2,8 @@
 ##   - Drag a block from the palette onto the canvas to add it.
 ##   - Drag a block's body to move it. Click it to select it (then name it below the canvas).
 ##   - Drag from the round dot on a block's right side to another block to connect them.
-##   - Right-click a block to delete it. Right-click a connection's middle dot to delete it.
+##   - Click a connection (wire) to select it, then click its red × (or press Delete) to remove it.
+##   - Right-click a block or a wire to delete it right away.
 extends Control
 
 const Company = preload("res://scripts/company.gd")
@@ -10,12 +11,13 @@ const Company = preload("res://scripts/company.gd")
 signal selection_changed(node)  # Dictionary or null
 signal changed
 
-const NODE_SIZE := Vector2(128, 46)
+const NODE_SIZE := Vector2(140, 46)
 const PORT_R := 7.0
 
 var nodes: Array = []  # {"id", "type", "label", "pos"}
 var edges: Array = []  # [from_id, to_id]
 var selected = null
+var selected_edge = null  # [from_id, to_id] or null
 var _next_id := 1
 var _drag_node = null
 var _drag_offset := Vector2.ZERO
@@ -30,10 +32,14 @@ func _ready() -> void:
 
 # ------------------------------------------------------------------ editing API
 
+## Adds a block. If a block was selected, the new one is connected after it automatically.
 func add_block(type: String, pos: Vector2) -> Dictionary:
+	var prev = selected
 	var n := {"id": _next_id, "type": type, "label": "", "pos": _clamp_pos(pos)}
 	_next_id += 1
 	nodes.append(n)
+	if prev != null:
+		connect_blocks(prev, n)
 	select(n)
 	changed.emit()
 	return n
@@ -51,6 +57,30 @@ func connect_blocks(a: Dictionary, b: Dictionary) -> bool:
 	return true
 
 
+func remove_edge(e: Array) -> void:
+	edges.erase(e)
+	if selected_edge == e:
+		selected_edge = null
+	changed.emit()
+	queue_redraw()
+
+
+func select_edge(e) -> void:
+	selected_edge = e
+	if e != null:
+		select(null)
+		selected_edge = e
+	queue_redraw()
+
+
+## Deletes whatever is selected (a block or a wire).
+func delete_selected() -> void:
+	if selected_edge != null:
+		remove_edge(selected_edge)
+	elif selected != null:
+		remove_block(selected)
+
+
 func remove_block(n: Dictionary) -> void:
 	nodes.erase(n)
 	edges = edges.filter(func(e): return e[0] != n["id"] and e[1] != n["id"])
@@ -63,6 +93,7 @@ func remove_block(n: Dictionary) -> void:
 func clear_all() -> void:
 	nodes.clear()
 	edges.clear()
+	selected_edge = null
 	select(null)
 	changed.emit()
 	queue_redraw()
@@ -76,17 +107,19 @@ func set_label(n: Dictionary, text: String) -> void:
 
 func select(n) -> void:
 	selected = n
+	if n != null:
+		selected_edge = null
 	selection_changed.emit(n)
 	queue_redraw()
 
 
-## Triggers only start flows. Sources can take an input from a trigger (e.g. Schedule).
+## "Start" blocks (Timer) only start flows. "Get data from" blocks can be started by a Timer.
 func has_input(n: Dictionary) -> bool:
-	return Company.FLOW_BLOCKS[n["type"]]["group"] != "Triggers"
+	return Company.FLOW_BLOCKS[n["type"]]["group"] != "Start"
 
 
 func has_output(n: Dictionary) -> bool:
-	return Company.FLOW_BLOCKS[n["type"]]["group"] != "Destinations"
+	return Company.FLOW_BLOCKS[n["type"]]["group"] != "Send to"
 
 
 # ------------------------------------------------------------------ drag & drop from the palette
@@ -112,12 +145,22 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		_mouse = event.position
 		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			# The red × on a selected wire deletes it.
+			if selected_edge != null and _edge_mid(selected_edge).distance_to(event.position) <= 11:
+				remove_edge(selected_edge)
+				return
 			var out_node = _out_port_at(event.position)
 			if out_node != null:
 				_link_from = out_node
 				return
 			var n = _node_at(event.position)
+			if n == null:
+				var e = _edge_at(event.position)
+				if e != null:
+					select_edge(e)
+					return
 			select(n)
+			selected_edge = null
 			if n != null:
 				_drag_node = n
 				_drag_offset = event.position - n["pos"]
@@ -136,12 +179,40 @@ func _gui_input(event: InputEvent) -> void:
 			if n != null:
 				remove_block(n)
 				return
-			for e in edges:
-				if _edge_mid(e).distance_to(event.position) < 10:
-					edges.erase(e)
-					changed.emit()
-					queue_redraw()
-					return
+			var e = _edge_at(event.position)
+			if e != null:
+				remove_edge(e)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if is_visible_in_tree() and event.pressed and not event.echo and (event.keycode == KEY_DELETE or event.keycode == KEY_BACKSPACE):
+		if selected_edge != null or selected != null:
+			delete_selected()
+			get_viewport().set_input_as_handled()
+
+
+func _wire_points(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var dx := maxf(40.0, absf(b.x - a.x) * 0.5)
+	# Long wires on the same row bend downwards so they don't hide behind blocks in between.
+	var bend := Vector2(0, 90) if absf(b.y - a.y) < 30 and absf(b.x - a.x) > 120 else Vector2.ZERO
+	for i in 25:
+		pts.append(a.bezier_interpolate(a + Vector2(dx, 0) + bend, b - Vector2(dx, 0) + bend, b, i / 24.0))
+	return pts
+
+
+## The wire under the mouse (within a few pixels of the curve), or null.
+func _edge_at(p: Vector2):
+	for e in edges:
+		var a = _find(e[0])
+		var b = _find(e[1])
+		if a == null or b == null:
+			continue
+		var pts := _wire_points(_out_port(a), _in_port(b))
+		for i in pts.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1]).distance_to(p) <= 7.0:
+				return e
+	return null
 
 
 func _node_at(p: Vector2):
@@ -160,6 +231,8 @@ func _out_port_at(p: Vector2):
 
 
 func _clamp_pos(p: Vector2) -> Vector2:
+	if size.x < NODE_SIZE.x * 2 or size.y < NODE_SIZE.y * 2:
+		return p  # Not laid out yet.
 	return Vector2(clampf(p.x, 4, maxf(4, size.x - NODE_SIZE.x - 12)), clampf(p.y, 4, maxf(4, size.y - NODE_SIZE.y - 4)))
 
 
@@ -183,7 +256,7 @@ func _edge_mid(e: Array) -> Vector2:
 	var b = _find(e[1])
 	if a == null or b == null:
 		return Vector2(-999, -999)
-	return (_out_port(a) + _in_port(b)) / 2
+	return _wire_points(_out_port(a), _in_port(b))[12]
 
 
 # ------------------------------------------------------------------ drawing
@@ -196,29 +269,30 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	if nodes.is_empty():
 		draw_string(font, Vector2(0, size.y / 2 - 10), "Drag blocks from the left and drop them here.", HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color("#9aa0a6"))
-		draw_string(font, Vector2(0, size.y / 2 + 14), "Connect them by dragging from a block's right dot to the next block.", HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, Color("#9aa0a6"))
+		draw_string(font, Vector2(0, size.y / 2 + 14), "Tip: select a block first, and the next block you add connects to it.", HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, Color("#9aa0a6"))
 
 	for e in edges:
 		var a = _find(e[0])
 		var b = _find(e[1])
 		if a != null and b != null:
-			_draw_wire(_out_port(a), _in_port(b), Color("#5f6368"))
-			draw_circle(_edge_mid(e), 4, Color("#9aa0a6"))
+			var sel: bool = e == selected_edge
+			_draw_wire(_out_port(a), _in_port(b), Color("#d93025") if sel else Color("#5f6368"), 4.0 if sel else 2.5)
 	if _link_from != null:
 		_draw_wire(_out_port(_link_from), _mouse, Color("#1a73e8"))
 
 	for n in nodes:
 		_draw_node(n, font)
+	if selected_edge != null:
+		# Red × button on the selected wire.
+		var m := _edge_mid(selected_edge)
+		draw_circle(m, 11, Color("#d93025"))
+		draw_line(m + Vector2(-4, -4), m + Vector2(4, 4), Color.WHITE, 2.5)
+		draw_line(m + Vector2(-4, 4), m + Vector2(4, -4), Color.WHITE, 2.5)
 
 
-func _draw_wire(a: Vector2, b: Vector2, color: Color) -> void:
-	var pts := PackedVector2Array()
-	var dx := maxf(40.0, absf(b.x - a.x) * 0.5)
-	for i in 25:
-		var t := i / 24.0
-		var p := a.bezier_interpolate(a + Vector2(dx, 0), b - Vector2(dx, 0), b, t)
-		pts.append(p)
-	draw_polyline(pts, color, 2.5, true)
+func _draw_wire(a: Vector2, b: Vector2, color: Color, width := 2.5) -> void:
+	var pts := _wire_points(a, b)
+	draw_polyline(pts, color, width, true)
 	# Arrow head at the end.
 	var dir := (pts[24] - pts[22]).normalized()
 	draw_colored_polygon(PackedVector2Array([b, b - dir * 9 + dir.orthogonal() * 5, b - dir * 9 - dir.orthogonal() * 5]), color)
@@ -246,7 +320,7 @@ func _draw_node(n: Dictionary, font: Font) -> void:
 	if need != "":
 		var label: String = n["label"]
 		if label.is_empty():
-			draw_string(font, r.position + Vector2(14, 37), "click: add %s" % need, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18, 11, Color("#d93025"))
+			draw_string(font, r.position + Vector2(14, 37), "click: pick %s" % need, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18, 11, Color("#d93025"))
 		else:
 			draw_string(font, r.position + Vector2(14, 37), label, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18, 12, color)
 	else:

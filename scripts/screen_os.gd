@@ -18,6 +18,7 @@ const FlowApp = preload("res://scripts/apps/flow_app.gd")
 const MarketApp = preload("res://scripts/apps/market_app.gd")
 const XpBar = preload("res://scripts/xp_bar.gd")
 const DesktopIcon = preload("res://scripts/desktop_icon.gd")
+const Tutorial = preload("res://scripts/ui/tutorial.gd")
 
 ## App id -> name, hotkey and icon look. Order = F1..F5.
 const APPS := [
@@ -39,6 +40,7 @@ var market: Control
 var xp_bar: Control
 var desktop: Control
 var current_app := ""  # "" = desktop
+var tutorial: Control
 var open_apps: Array[String] = []  # In the order they were opened (taskbar order).
 var _windows := {}  # id -> window Control (frame + app)
 var _app_nodes := {}  # id -> app Control
@@ -91,6 +93,13 @@ func _ready() -> void:
 	_build_toast()
 	_build_mid_bubble()
 	_build_switcher()
+	tutorial = Tutorial.new()
+	tutorial.screen = self
+	tutorial.finished.connect(func(id):
+		if not Game.seen_tutorials.has(id):
+			Game.seen_tutorials.append(id))
+	add_child(tutorial)
+	helpdesk.ticket_opened.connect(_on_ticket_opened)
 	show_desktop()
 
 	Game.ticket_added.connect(_on_ticket_added)
@@ -257,6 +266,67 @@ func _build_desktop(parent: Control) -> void:
 		icon.pressed.connect(func(): open_app(id))
 		grid.add_child(icon)
 		_icons[id] = icon
+
+
+# ------------------------------------------------------------------ guided help
+
+## Called by main.gd once the rules are closed: points at the Helpdesk icon the first time.
+func start_desktop_help() -> void:
+	if Game.seen_tutorials.has("desktop") or current_app == "helpdesk":
+		return
+	tutorial.start("desktop", [{
+		"text": "Customer tickets arrive in the [b]Helpdesk[/b].\nClick its icon to open it (or press [b]F1[/b]).",
+		"target": func(): return _icons["helpdesk"],
+		"wait_app": "helpdesk",
+	}])
+
+
+func _on_ticket_opened(t) -> void:
+	if Game.seen_tutorials.has(t.kind) or (tutorial.visible and tutorial.tutorial_id == t.kind):
+		return
+	tutorial.start(t.kind, help_steps(t.kind))
+
+
+## The guided steps for each ticket type, shown the first time one is opened.
+func help_steps(kind: String) -> Array:
+	var hd = helpdesk
+	var first: Array = [
+		{"text": "New tickets get an orange [b]Auto-reply[/b] button here. Press it within [b]10 seconds[/b] of the ticket arriving, or you get only half the XP.",
+			"target": func(): return hd._rows.get_parent().get_parent(), "app": "helpdesk"},
+		{"text": "Read what the customer needs here.", "target": func(): return hd._conversation, "app": "helpdesk"},
+	]
+	var last: Array = [
+		{"text": "Done? Come back and choose:\n[b]Ask Mid to review[/b]: safe, normal XP.\n[b]Reply to customer[/b]: 1.25x XP, but wrong = you lose XP.",
+			"target": func(): return hd.reply_btn.get_parent(), "app": "helpdesk"},
+	]
+	var middle: Array = []
+	match kind:
+		"account":
+			middle = [
+				{"text": "Account requests are solved in [b]Workspace Admin[/b] (F2).", "target": func(): return hd.open_tool_btn, "app": "helpdesk"},
+				{"text": "Type the first and last name, username [b]firstname.lastname[/b] (small letters), pick the department, then press [b]Create account[/b].",
+					"target": func(): return admin.first_edit.get_parent(), "app": "admin"},
+				{"text": "Then press [b]Create account[/b].", "target": func(): return admin.create_btn, "app": "admin"},
+			]
+		"chart":
+			middle = [
+				{"text": "Chart requests are solved in [b]Charts[/b] (F3).", "target": func(): return hd.open_tool_btn, "app": "helpdesk"},
+				{"text": "Type the tag as [b]source/TAG[/b], for example [b]petrolink/HBO14OIL_IMPORT[/b].", "target": func(): return charts.tag_edit, "app": "charts"},
+				{"text": "Pick the chart type and the period the customer asked for. If they didn't say a period, pick [b]Default[/b].", "target": func(): return charts.period_option, "app": "charts"},
+				{"text": "Press [b]Build chart[/b].", "target": func(): return charts.build_btn, "app": "charts"},
+			]
+		"flow":
+			middle = [
+				{"text": "Data flow requests are solved in [b]Flow Studio[/b] (F4).", "target": func(): return hd.open_tool_btn, "app": "helpdesk"},
+				{"text": "Drag blocks from here onto the canvas, or just click them. If a block is selected, the next one is added after it and [b]connected automatically[/b].",
+					"target": func(): return flows.palette, "app": "flows"},
+				{"text": "To connect by hand, drag from a block's [b]right dot[/b] to the next block. Wrong wire? Click it, then its red [b]×[/b].",
+					"target": func(): return flows.canvas, "app": "flows"},
+				{"text": "Click a blue [b]Get data from[/b] block or a green [b]Send to[/b] block and pick the client or department from this list.",
+					"target": func(): return flows.label_option, "app": "flows"},
+				{"text": "The flow must be exactly what the customer asked. Then press [b]Deploy flow[/b].", "target": func(): return flows.deploy_btn, "app": "flows"},
+			]
+	return first + middle + last
 
 
 func _build_switcher() -> void:

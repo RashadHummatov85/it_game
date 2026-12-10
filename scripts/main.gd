@@ -33,6 +33,10 @@ func _ready() -> void:
 
 	if not Game.show_rules_on_start:
 		rules.visible = false
+	# After the rules are closed, point at the Helpdesk icon (first time only).
+	rules.visibility_changed.connect(func(): if not rules.visible: screen.start_desktop_help())
+	if not rules.visible:
+		screen.start_desktop_help.call_deferred()
 
 	screen.set_music(Music)
 	screen.menu_requested.connect(open_pause)
