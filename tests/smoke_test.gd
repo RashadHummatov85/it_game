@@ -4,6 +4,7 @@
 extends Node
 
 const Ticket = preload("res://scripts/ticket.gd")
+const Company = preload("res://scripts/company.gd")
 
 var _fails := 0
 
@@ -16,15 +17,18 @@ func _ready() -> void:
 	var screen = main.screen
 	var hd = screen.helpdesk
 
-	# 1. Account ticket through the UI: open, auto-reply, create account, reply fast = 5 stars.
+	# 1. Account ticket through the UI: auto-reply from the queue, open, create account, reply fast.
 	Game.reset()
 	var t = Game.spawn_ticket("account")
 	_check(t.status == Ticket.Status.NEW, "new ticket is NEW")
+	var auto_btn: Button = hd.auto_reply_button_for(t)
+	_check(auto_btn != null and auto_btn.visible, "auto-reply button shows in the queue")
+	auto_btn.pressed.emit()
+	_check(t.auto_replied and not Game.can_auto_reply(t), "auto-reply sent")
+	_check(t.status == Ticket.Status.NEW, "auto-reply alone doesn't start the clock")
 	hd.select_ticket(t)
-	_check(t.status == Ticket.Status.WAITING, "opening marks it WAITING")
-	_check(hd.auto_reply_btn.visible and not hd.reply_btn.visible, "only auto-reply before starting")
-	hd.auto_reply_btn.pressed.emit()
-	_check(t.status == Ticket.Status.IN_PROGRESS, "auto-reply starts the ticket")
+	_check(t.status == Ticket.Status.IN_PROGRESS, "opening starts the ticket")
+	_check(hd.reply_btn.visible, "reply button visible once open")
 	var admin = screen.admin
 	admin.first_edit.text = t.first_name
 	admin.last_edit.text = t.last_name
@@ -42,6 +46,7 @@ func _ready() -> void:
 	# 2. 4 stars under a minute, 1-3 stars when slow.
 	var t2 = Game.spawn_ticket("account")
 	Game.send_auto_reply(t2)
+	Game.mark_opened(t2)
 	Game.create_account(t2.first_name, t2.last_name, t2.expected_email().get_slice("@", 0), t2.department)
 	t2.elapsed = 45.0
 	Game.reply_to_customer(t2)
@@ -50,6 +55,7 @@ func _ready() -> void:
 	t3.first_name = "Slow"
 	t3.last_name = "Poke"
 	Game.send_auto_reply(t3)
+	Game.mark_opened(t3)
 	Game.create_account("Slow", "Poke", "slow.poke", t3.department)
 	t3.elapsed = 200.0
 	Game.reply_to_customer(t3)
@@ -60,6 +66,7 @@ func _ready() -> void:
 	t4.first_name = "No"
 	t4.last_name = "Account"
 	Game.send_auto_reply(t4)
+	Game.mark_opened(t4)
 	var before: int = Game.xp
 	Game.reply_to_customer(t4)
 	_check(t4.status == Ticket.Status.FAILED, "missing account fails")
@@ -68,6 +75,7 @@ func _ready() -> void:
 	# 4. Mid review: wrong work stays open, correct work closes with 0 XP.
 	var t5 = Game.spawn_ticket("chart")
 	Game.send_auto_reply(t5)
+	Game.mark_opened(t5)
 	var said := []
 	Game.mid_said.connect(func(text): said.append(text))
 	before = Game.xp
@@ -76,11 +84,19 @@ func _ready() -> void:
 	_check(said.size() == 1, "Mid said something")
 	_check(screen.mid_bubble.visible, "Mid bubble shown")
 	var charts_app = screen.charts
-	charts_app.tag_edit.text = t5.chart_tag.to_lower()
+	charts_app.tag_edit.text = t5.chart_tag
+	charts_app.build_btn.pressed.emit()
+	_check(Game.charts.is_empty(), "tag without source is rejected")
+	charts_app.tag_edit.text = "%s/%s" % [t5.chart_source.to_upper(), t5.chart_tag.to_lower()]
 	charts_app.select_type("Pie" if t5.chart_type != "Pie" else "Bar")
+	charts_app.select_period(t5.chart_period)
 	charts_app.build_btn.pressed.emit()
 	_check(Game.check_ticket(t5).size() == 1, "wrong chart type detected")
 	charts_app.select_type(t5.chart_type)
+	charts_app.select_period("5 years" if t5.chart_period != "5 years" else "1 hour")
+	charts_app.build_btn.pressed.emit()
+	_check(Game.check_ticket(t5).size() == 1, "wrong period detected: %s" % [Game.check_ticket(t5)])
+	charts_app.select_period(t5.chart_period)
 	charts_app.build_btn.pressed.emit()
 	_check(Game.xp == before, "Mid review of wrong work costs nothing")
 	t5.elapsed = 20.0
@@ -91,25 +107,41 @@ func _ready() -> void:
 	# 5. Chart ticket answered directly.
 	var t6 = Game.spawn_ticket("chart")
 	Game.send_auto_reply(t6)
-	Game.save_chart(t6.chart_tag, t6.chart_type)
+	Game.mark_opened(t6)
+	Game.save_chart(t6.full_tag(), t6.chart_type, t6.chart_period)
 	t6.elapsed = 20.0
 	before = Game.xp
 	Game.reply_to_customer(t6)
 	_check(t6.stars == 5 and Game.xp == before + 19, "direct chart reply: 15 x 1.25 = 19 XP")
-	_check(Game.save_chart("NOPE", "Bar") != "", "unknown tag rejected")
+	_check(Game.save_chart("petrolink/NOPE", "Bar", "Default") != "", "unknown tag rejected")
+	_check(Game.save_chart("nosuch/HBO14OIL_IMPORT", "Bar", "Default") != "", "unknown source rejected")
 
-	# 6. Solve clock only runs after auto-reply; spawn interval.
+	# 6. Solve clock starts on open; missing the auto-reply halves the XP.
 	var t7 = Game.spawn_ticket("account")
 	_check(Game.next_ticket_in == Game.TICKET_INTERVAL, "next ticket in 50 s")
 	Game.running = true
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(t7.elapsed == 0.0, "clock not running before auto-reply")
-	Game.send_auto_reply(t7)
+	_check(t7.elapsed == 0.0, "clock not running before opening")
+	Game.mark_opened(t7)
+	t7.age = Game.AUTO_REPLY_LIMIT - 0.001
 	await get_tree().process_frame
 	await get_tree().process_frame
 	Game.running = false
-	_check(t7.elapsed > 0.0, "clock runs after auto-reply")
+	_check(t7.elapsed > 0.0, "clock runs after opening")
+	_check(t7.auto_reply_missed and not Game.can_auto_reply(t7), "auto-reply missed after 10 s")
+	Game.create_account(t7.first_name, t7.last_name, t7.expected_email().get_slice("@", 0) + "", t7.department)
+	t7.elapsed = 5.0
+	before = Game.xp
+	Game.request_mid_review(t7)
+	_check(t7.xp_result == 5, "missed auto-reply halves XP: 10 -> 5 (got %d)" % t7.xp_result)
+
+	# 6b. Every chart type and period draws without errors.
+	for ty in Company.CHART_TYPES:
+		for p in Company.PERIODS:
+			charts_app.chart.show_chart(Company.chart_data("webstat", "WEB03VISITS_UNIQ", p), ty, "x")
+			await get_tree().process_frame
+	_check(Company.CHART_TYPES.size() >= 9 and Company.PERIODS.size() >= 8, "10 chart types and 8 periods + Default")
 
 	# 7. Wallet and market.
 	var market = screen.market
@@ -123,7 +155,13 @@ func _ready() -> void:
 	_check(is_equal_approx(Game.money_cents, 0.5), "a minute of play pays 0.5 cent")
 	market.buy_buttons["cat"].pressed.emit()
 	_check(Game.owned_items.has("cat") and is_zero_approx(Game.money_cents), "bought the cat")
-	_check(market.buy_buttons["cat"].disabled, "cat shows as owned")
+	_check(main.desk_items.views.has("cat"), "cat is on the desk")
+	main.desk_items.show_put_away("cat")
+	main.desk_items.put_away_btn.pressed.emit()
+	await get_tree().process_frame
+	_check(not Game.placed_items.has("cat") and Game.owned_items.has("cat"), "put the cat away, still owned")
+	market.buy_buttons["cat"].pressed.emit()
+	_check(Game.placed_items.has("cat"), "placed the cat again from the Market")
 
 	# 8. Duplicate account rejected, XP never below zero.
 	_check(Game.create_account("Slow", "Poke", "slow.poke", "HR") != "", "duplicate rejected")

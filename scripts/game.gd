@@ -18,6 +18,8 @@ signal items_changed
 const FIRST_TICKET_DELAY := 5.0
 const TICKET_INTERVAL := 50.0  # A new ticket every 50 s. The player never sees this timer.
 const MID_NAME := "Farid (Mid)"
+const AUTO_REPLY_LIMIT := 10.0  # Send the auto-reply within this many seconds of a ticket arriving...
+const MISSED_AUTO_REPLY_FACTOR := 0.5  # ...or the XP you earn from that ticket is halved.
 const DIRECT_REPLY_MULTIPLIER := 1.25  # Replying without a Mid review: 1.25x XP won, and 1.25x XP lost if wrong.
 const CENTS_PER_MINUTE := 0.5  # Wallet income for time spent playing.
 
@@ -26,7 +28,7 @@ const MARKET_ITEMS := {
 	"cat": {"name": "Sleeping cat", "description": "A tiny cat that naps next to your keyboard.", "price": 0.5},
 }
 
-## Scoring per ticket type. The solve clock starts when the auto-reply is sent.
+## Scoring per ticket type. The solve clock starts when you open the ticket.
 ##   five / four: solved within this many seconds = 5 / 4 stars.
 ##   slower: the customer gives a random 1-3 stars.
 ##   xp_per_star: XP for each star. wrong: XP for a wrong final reply.
@@ -51,6 +53,7 @@ var accounts: Array[Dictionary] = []
 var charts: Array[Dictionary] = []  # {"tag": String, "type": String}
 var money_cents := 0.0
 var owned_items: Array[String] = []
+var placed_items: Array[String] = []  # Owned items currently on the desk.
 var play_time := 0.0  # Seconds played; every full minute pays CENTS_PER_MINUTE.
 var running := true
 var next_ticket_in := FIRST_TICKET_DELAY
@@ -68,8 +71,14 @@ func _process(delta: float) -> void:
 	if next_ticket_in <= 0.0:
 		spawn_ticket()
 	for t in tickets:
+		if not t.is_open():
+			continue
+		t.age += delta
 		if t.status == Ticket.Status.IN_PROGRESS:
 			t.elapsed += delta
+		if not t.auto_replied and not t.auto_reply_missed and t.age > AUTO_REPLY_LIMIT:
+			t.auto_reply_missed = true
+			ticket_changed.emit(t)
 
 
 # ---------------------------------------------------------------- tickets
@@ -86,13 +95,19 @@ func spawn_ticket(kind := ""):
 	t.last_name = Company.LAST_NAMES.pick_random()
 	t.department = Company.department_list().pick_random()
 	if kind == "chart":
-		t.chart_tag = Company.DATA_TAGS.keys().pick_random()
+		var st := Company.random_source_tag()
+		t.chart_source = st[0]
+		t.chart_tag = st[1]
 		t.chart_type = Company.CHART_TYPES.pick_random()
+		# About 1 in 3 customers don't mention a period: then "Default" is expected.
+		t.chart_period = "Default" if randf() < 0.33 else Company.PERIODS.slice(1).pick_random()
+		var details := "    Source: %s\n    Data tag: %s\n    Chart type: %s" % [t.chart_source, t.chart_tag, t.chart_type]
+		if t.chart_period != "Default":
+			details += "\n    Period: last %s" % t.chart_period
 		t.add_message(t.requester(), (
-			"Hi IT team,\n\nI'm %s from %s. For my presentation I need a %s chart "
-			+ "made from the data tag below. Could you build it in the Charts app?\n\n"
-			+ "    Data tag: %s\n    Chart type: %s\n\nThanks!"
-		) % [t.requester(), t.department, t.chart_type.to_lower(), t.chart_tag, t.chart_type])
+			"Hi IT team,\n\nI'm %s from %s. For my report I need a %s chart. "
+			+ "Could you build it in the Charts app?\n\n%s\n\nThanks!"
+		) % [t.requester(), t.department, t.chart_type.to_lower(), details])
 	else:
 		t.add_message(t.requester(), (
 			"Hello IT team,\n\nI'm %s and I just joined the %s team. "
@@ -111,19 +126,24 @@ func open_ticket_count() -> int:
 	return n
 
 
+## Opening a ticket starts its hidden solve clock.
 func mark_opened(t) -> void:
 	if t.status == Ticket.Status.NEW:
-		t.status = Ticket.Status.WAITING
+		t.status = Ticket.Status.IN_PROGRESS
+		t.elapsed = 0.0
 		ticket_changed.emit(t)
 
 
-## Sends the standard auto-reply. This starts the hidden solve clock.
+func can_auto_reply(t) -> bool:
+	return t.is_open() and not t.auto_replied and not t.auto_reply_missed
+
+
+## Sends the standard auto-reply. Must happen within AUTO_REPLY_LIMIT seconds of the ticket arriving.
 func send_auto_reply(t) -> void:
-	if t.status != Ticket.Status.NEW and t.status != Ticket.Status.WAITING:
+	if not can_auto_reply(t):
 		return
+	t.auto_replied = true
 	t.add_message("You", AUTO_REPLY)
-	t.status = Ticket.Status.IN_PROGRESS
-	t.elapsed = 0.0
 	ticket_changed.emit(t)
 
 
@@ -153,11 +173,24 @@ func _check_account(t) -> Array[String]:
 
 func _check_chart(t) -> Array[String]:
 	var problems: Array[String] = []
-	var same_tag: Array = charts.filter(func(c): return c["tag"] == t.chart_tag)
+	var same_tag: Array = charts.filter(func(c): return c["source"] == t.chart_source and c["tag"] == t.chart_tag)
 	if same_tag.is_empty():
-		problems.append("I don't see any chart made from %s." % t.chart_tag)
-	elif same_tag.filter(func(c): return c["type"] == t.chart_type).is_empty():
-		problems.append("The data is right, but I asked for a %s chart, not a %s chart." % [t.chart_type.to_lower(), same_tag[-1]["type"].to_lower()])
+		var other_source: Array = charts.filter(func(c): return c["tag"] == t.chart_tag)
+		if not other_source.is_empty():
+			problems.append("That chart uses source %s, but my data is in %s." % [other_source[-1]["source"], t.chart_source])
+		else:
+			problems.append("I don't see any chart made from %s." % t.full_tag())
+		return problems
+	var last: Dictionary = same_tag[-1]
+	for c in same_tag:
+		if c["type"] == t.chart_type and c["period"] == t.chart_period:
+			return problems
+	if last["type"] != t.chart_type:
+		problems.append("I asked for a %s chart, not a %s chart." % [t.chart_type.to_lower(), last["type"].to_lower()])
+	if last["period"] != t.chart_period:
+		var wanted: String = "the default period" if t.chart_period == "Default" else "the last " + t.chart_period
+		var got: String = "the default period" if last["period"] == "Default" else "the last " + last["period"]
+		problems.append("The chart shows %s, but I needed %s." % [got, wanted])
 	return problems
 
 
@@ -211,6 +244,8 @@ func _close_solved(t, mult: float) -> void:
 		t.stars = 4
 	else:
 		t.stars = randi_range(1, 3)
+	if t.auto_reply_missed:
+		mult *= MISSED_AUTO_REPLY_FACTOR
 	t.xp_result = roundi(t.stars * rules["xp_per_star"] * mult)
 	t.add_message(t.requester(), "Works perfectly, thanks! My rating: %s" % Ticket.stars_text(t.stars))
 	_add_xp(t.xp_result)
@@ -261,12 +296,16 @@ func _find_account_by_name(first: String, last: String) -> Dictionary:
 
 # ---------------------------------------------------------------- charts
 
-## Saves a chart. Returns "" on success, or an error message.
-func save_chart(tag: String, type: String) -> String:
-	tag = tag.strip_edges().to_upper()
-	if not Company.DATA_TAGS.has(tag):
-		return "Data tag \"%s\" not found." % tag
-	charts.append({"tag": tag, "type": type})
+## Saves a chart. full_tag is "source/TAG". Returns "" on success, or an error message.
+func save_chart(full_tag: String, type: String, period: String) -> String:
+	var st := Company.split_full_tag(full_tag)
+	if st.is_empty():
+		return "Write the tag as source/TAG, for example petrolink/HBO14OIL_IMPORT."
+	if not Company.DATA_SOURCES.has(st[0]):
+		return "Unknown data source \"%s\"." % st[0]
+	if Company.tag_info(st[0], st[1]).is_empty():
+		return "Tag %s not found in source %s." % [st[1], st[0]]
+	charts.append({"source": st[0], "tag": st[1], "type": type, "period": period})
 	charts_changed.emit()
 	return ""
 
@@ -287,9 +326,23 @@ func buy_item(item_id: String) -> String:
 		return "Not enough money. You earn %s every minute you play." % format_money(CENTS_PER_MINUTE)
 	money_cents -= price
 	owned_items.append(item_id)
+	placed_items.append(item_id)
 	money_changed.emit(money_cents)
 	items_changed.emit()
 	return ""
+
+
+func place_item(item_id: String) -> void:
+	if owned_items.has(item_id) and not placed_items.has(item_id):
+		placed_items.append(item_id)
+		items_changed.emit()
+
+
+## Removes an accessory from the desk. You still own it and can place it again from the Market.
+func put_away_item(item_id: String) -> void:
+	if placed_items.has(item_id):
+		placed_items.erase(item_id)
+		items_changed.emit()
 
 
 static func format_money(cents: float) -> String:
@@ -350,6 +403,7 @@ func reset() -> void:
 	charts.clear()
 	money_cents = 0.0
 	owned_items.clear()
+	placed_items.clear()
 	play_time = 0.0
 	next_ticket_in = FIRST_TICKET_DELAY
 	_next_id = 1001

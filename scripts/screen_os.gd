@@ -20,6 +20,9 @@ var charts: Control
 var market: Control
 var xp_bar: Control
 var _money_label: Label
+var music_btn: Button
+var volume_slider: HSlider
+var _music: Node
 var mid_bubble: PanelContainer
 var _mid_label: Label
 var _mid_time := 0.0
@@ -106,7 +109,7 @@ func _build_taskbar() -> void:
 	row.add_theme_constant_override("separation", 6)
 	bar.add_child(row)
 
-	var logo := UI.label("  ◆ NimbusOS ", 13, Color("#8ab4f8"))
+	var logo := UI.label(" ◆ Nimbus ", 13, Color("#8ab4f8"))
 	row.add_child(logo)
 
 	var group := ButtonGroup.new()
@@ -135,6 +138,25 @@ func _build_taskbar() -> void:
 	row.add_child(xp_bar)
 	_money_label = UI.label("", 14, Color("#81c995"))
 	row.add_child(_money_label)
+	music_btn = Button.new()
+	music_btn.focus_mode = FOCUS_NONE
+	music_btn.tooltip_text = "Music on/off"
+	music_btn.add_theme_font_size_override("font_size", 13)
+	music_btn.add_theme_stylebox_override("normal", UI.box(Color("#303134"), 4, Color.TRANSPARENT, 0, 3))
+	music_btn.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	music_btn.add_theme_stylebox_override("pressed", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	music_btn.pressed.connect(func(): if _music: _music.toggle_mute())
+	row.add_child(music_btn)
+	volume_slider = HSlider.new()
+	volume_slider.custom_minimum_size = Vector2(60, 0)
+	volume_slider.size_flags_vertical = SIZE_SHRINK_CENTER
+	volume_slider.min_value = 0.0
+	volume_slider.max_value = 1.0
+	volume_slider.step = 0.05
+	volume_slider.focus_mode = FOCUS_NONE
+	volume_slider.tooltip_text = "Music volume"
+	volume_slider.value_changed.connect(func(v): if _music: _music.set_volume(v))
+	row.add_child(volume_slider)
 	_clock_label = UI.label("", 13, Color("#e8eaed"))
 	row.add_child(_clock_label)
 	row.add_child(UI.label(" ", 13))
@@ -182,15 +204,30 @@ func _on_ticket_added(t) -> void:
 	toast("New ticket #%d from %s" % [t.id, t.requester()])
 
 
+func set_music(music: Node) -> void:
+	_music = music
+	volume_slider.set_value_no_signal(music.volume)
+	music.settings_changed.connect(_refresh_music_ui)
+	_refresh_music_ui()
+
+
+func _refresh_music_ui() -> void:
+	if _music == null:
+		return
+	music_btn.text = "Music: off" if _music.muted else "Music"
+	music_btn.modulate = Color(1, 1, 1, 0.55) if _music.muted else Color.WHITE
+
+
 func show_mid_message(text: String) -> void:
 	_mid_label.text = text
+	mid_bubble.reset_size()
 	mid_bubble.visible = true
 	mid_bubble.modulate.a = 1.0
 	_mid_time = MID_BUBBLE_TIME
 
 
 func _build_mid_bubble() -> void:
-	# Chat bubble from the Mid colleague, bottom-right above the taskbar.
+	# Chat bubble from the Mid colleague, at the top middle of the monitor.
 	mid_bubble = PanelContainer.new()
 	mid_bubble.visible = false
 	mid_bubble.mouse_filter = MOUSE_FILTER_IGNORE
@@ -205,7 +242,9 @@ func _build_mid_bubble() -> void:
 	v.add_child(_mid_label)
 	mid_bubble.add_child(v)
 	add_child(mid_bubble)
-	mid_bubble.resized.connect(func(): mid_bubble.position = Vector2(size.x - mid_bubble.size.x - 12, size.y - TASKBAR_H - mid_bubble.size.y - 12))
+	mid_bubble.custom_minimum_size = Vector2(420, 0)
+	_mid_label.custom_minimum_size = Vector2(400, 0)
+	mid_bubble.resized.connect(func(): mid_bubble.position = Vector2((size.x - mid_bubble.size.x) / 2, 12))
 
 
 func _on_open_app_requested(app_name: String) -> void:

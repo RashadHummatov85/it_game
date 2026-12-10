@@ -7,30 +7,25 @@ You start as a junior helpdesk agent and solve customer tickets on the computer 
 
 The full vision (roles, review flow, multiplayer, XP rules) is in [docs/DESIGN.md](docs/DESIGN.md).
 
-## How to play the current build
-
-1. Install **Godot 4.3 or newer** (standard version, not .NET) from https://godotengine.org/download
-2. Get the code: `git clone https://github.com/RashadHummatov85/it_game.git`
-   (or `git pull` if you already have it, and switch to the branch you want to test).
-3. Open Godot. In the Project Manager click **Import**, choose the `project.godot` file
-   in the `it_game` folder, then **Import & Edit**.
-4. Press **F5** (or the ▶ Play button in the top right).
-
 ## How to play
 
 A new ticket arrives about every 50 seconds (the first one after 5 seconds). There is no deadline,
 but you are rated on speed. A **Rating rules** box explains this when you start (reopen it with
 **? Rating rules** in the Helpdesk header).
 
-1. Click a ticket in the **Helpdesk** queue and press **Send auto-reply**. Your hidden solve clock starts now.
-2. Do the work:
+1. When a ticket arrives, an orange **Auto-reply** button appears next to it in the queue.
+   Press it within **10 seconds**, or the XP you earn from that ticket is halved.
+2. Click the ticket to open it. Your hidden solve clock starts now.
+3. Do the work:
    - **Account request**: open **Workspace Admin**, fill in first name, last name,
      username `firstname.lastname` and department, then **Create account**.
-   - **Chart request**: open **Charts**, type the data tag from the ticket, pick the chart type
-     (Bar, Line or Pie) and press **Build chart**.
-3. Back in Helpdesk, either:
-   - **Ask Mid to review** (safe): your Mid colleague checks it (their comment pops up bottom right
-     for 5 seconds). If it's right, they send it and you get the normal star XP. If not, fix it and try again.
+   - **Chart request**: open **Charts** and type the tag as `source/TAG`
+     (customer says "Source: petrolink, Data tag: HBO14OIL_IMPORT", you type `petrolink/HBO14OIL_IMPORT`).
+     Pick the chart type (10 kinds) and the period (8 periods, or **Default** when the customer
+     didn't mention one), then press **Build chart**.
+4. Back in Helpdesk, either:
+   - **Ask Mid to review** (safe): Farid checks it (his message pops up at the top of the monitor for
+     5 seconds). If it's right, he sends it and you get the normal star XP. If not, fix it and try again.
    - **Reply to customer** (risky): **1.25x XP** if right. If wrong, the ticket fails and you lose 1.25x XP.
 
 | Ticket | 5 stars | 4 stars | Slower | XP |
@@ -39,9 +34,11 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
 | Chart request | under 45 s | under 90 s | customer picks 1 to 3 stars | 3 per star, wrong -6 (x1.25 on direct reply) |
 
 The big XP bar in the taskbar fills up when you earn XP. You also earn **0.5 cent per minute** played.
-Spend it in the **Market** app on desk accessories (the first one is a sleeping cat).
+Spend it in the **Market** app on desk accessories (the first one is a sleeping cat). Click an
+accessory on the desk to put it away; place it again from the Market.
 
-Made a mistake before replying? Delete the user in Workspace Admin, or build the chart again.
+**Music:** calm background music plays on a loop. Use **Music** in the taskbar to mute it and the slider for volume.
+To add tracks, see [audio/music/LICENSES.md](audio/music/LICENSES.md) (CC0 / public domain only).
 
 **Testing shortcut:** press **F2** to get a new ticket right away.
 
@@ -54,4 +51,7 @@ Made a mistake before replying? Delete the user in Workspace Admin, or build the
 | `scripts/desk_art.gd` | Desk, monitor, cactus drawn with shapes |
 | `scripts/screen_os.gd` | The computer inside the monitor (taskbar, app switching) |
 | `scripts/apps/` | The in-game apps: Helpdesk, Workspace Admin, Charts and Market |
+| `scripts/accessories/` | Desk accessories (drawn in code) |
+| `audio/music/` | Background music and its licenses |
+| `tools/make_music.py` | Script that generated the music |
 | `tests/smoke_test.tscn` | Automatic check: `godot --headless --path . res://tests/smoke_test.tscn` |

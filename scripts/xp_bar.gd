@@ -11,7 +11,7 @@ var _losing := false
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(320, 28)
+	custom_minimum_size = Vector2(250, 28)
 	shown_xp = Game.xp
 	Game.xp_changed.connect(_on_xp_changed)
 

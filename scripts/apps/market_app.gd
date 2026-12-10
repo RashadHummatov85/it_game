@@ -2,6 +2,7 @@
 extends Control
 
 const UI = preload("res://scripts/ui_kit.gd")
+const DeskItems = preload("res://scripts/desk_items.gd")
 
 var buy_buttons := {}  # item id -> Button
 var _wallet: Label
@@ -33,7 +34,7 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	margin.add_child(v)
-	v.add_child(UI.label("You earn %s for every minute you play. Things you buy appear on your desk." % Game.format_money(Game.CENTS_PER_MINUTE), 13, UI.TEXT_MUTED))
+	v.add_child(UI.label("You earn %s for every minute you play. Things you buy appear on your desk (click them there to put them away)." % Game.format_money(Game.CENTS_PER_MINUTE), 13, UI.TEXT_MUTED))
 
 	var grid := HBoxContainer.new()
 	grid.add_theme_constant_override("separation", 12)
@@ -41,7 +42,7 @@ func _ready() -> void:
 	for item_id in Game.MARKET_ITEMS:
 		grid.add_child(_item_card(item_id))
 	var soon := UI.card()
-	soon.custom_minimum_size = Vector2(200, 170)
+	soon.custom_minimum_size = Vector2(210, 250)
 	var soon_label := UI.label("More accessories\ncoming soon...", 14, UI.TEXT_MUTED)
 	soon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	soon_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -59,23 +60,38 @@ func _ready() -> void:
 func _item_card(item_id: String) -> Control:
 	var item: Dictionary = Game.MARKET_ITEMS[item_id]
 	var card := UI.card()
-	card.custom_minimum_size = Vector2(200, 170)
+	card.custom_minimum_size = Vector2(210, 0)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	card.add_child(v)
-	var icon := UI.label("=^-.-^=  zZ" if item_id == "cat" else "?", 20, Color("#5f6368"))
-	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(icon)
+	# The picture is the same drawing that goes on the desk, on a little wooden shelf.
+	var pic_bg := PanelContainer.new()
+	pic_bg.add_theme_stylebox_override("panel", UI.box(Color("#8a5d36"), 6, Color.TRANSPARENT, 0, 2))
+	var pic := DeskItems.make_view(item_id)
+	pic.mouse_filter = MOUSE_FILTER_IGNORE
+	pic_bg.add_child(pic)
+	v.add_child(pic_bg)
 	v.add_child(UI.label(item["name"], 16))
 	var d := UI.label(item["description"], 12, UI.TEXT_MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	d.custom_minimum_size = Vector2(180, 0)
 	v.add_child(d)
 	var b := UI.button("")
-	b.pressed.connect(func(): _buy(item_id))
+	b.pressed.connect(func(): _on_item_button(item_id))
 	v.add_child(b)
 	buy_buttons[item_id] = b
 	return card
+
+
+func _on_item_button(item_id: String) -> void:
+	if not Game.owned_items.has(item_id):
+		_buy(item_id)
+	elif Game.placed_items.has(item_id):
+		Game.put_away_item(item_id)
+		_status.text = ""
+	else:
+		Game.place_item(item_id)
+		_status.text = ""
 
 
 func _buy(item_id: String) -> void:
@@ -92,9 +108,10 @@ func _refresh() -> void:
 	_wallet.text = "Wallet: " + Game.format_money(Game.money_cents)
 	for item_id in buy_buttons:
 		var b: Button = buy_buttons[item_id]
-		if Game.owned_items.has(item_id):
-			b.text = "Owned"
-			b.disabled = true
+		b.disabled = false
+		if Game.placed_items.has(item_id):
+			b.text = "Owned  ·  Put away"
+		elif Game.owned_items.has(item_id):
+			b.text = "Owned  ·  Place on desk"
 		else:
 			b.text = "Buy for " + Game.format_money(Game.MARKET_ITEMS[item_id]["price"])
-			b.disabled = false

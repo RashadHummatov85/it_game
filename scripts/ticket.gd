@@ -3,19 +3,23 @@ extends RefCounted
 
 const Company = preload("res://scripts/company.gd")
 
-## NEW: nobody opened it yet. WAITING: opened, auto-reply not sent.
-## IN_PROGRESS: auto-reply sent, the hidden solve clock is running.
-enum Status { NEW, WAITING, IN_PROGRESS, SOLVED, FAILED }
+## NEW: nobody opened it yet. IN_PROGRESS: opened, the hidden solve clock is running.
+enum Status { NEW, IN_PROGRESS, SOLVED, FAILED }
 
 var id := 0
 var kind := "account"  # "account" or "chart"
 var first_name := ""
 var last_name := ""
 var department := ""
-var chart_tag := ""  # chart tickets only
+var chart_source := ""  # chart tickets only, e.g. "petrolink"
+var chart_tag := ""  # chart tickets only, e.g. "HBO14OIL_IMPORT"
 var chart_type := ""  # chart tickets only
+var chart_period := ""  # chart tickets only; "Default" when the customer didn't say
 var status := Status.NEW
-var elapsed := 0.0  # Seconds since the auto-reply. Hidden from the player until the end.
+var elapsed := 0.0  # Seconds since the ticket was opened. Hidden from the player until the end.
+var age := 0.0  # Seconds since the ticket arrived.
+var auto_replied := false
+var auto_reply_missed := false  # No auto-reply within the time limit: XP from this ticket is halved.
 var reviewed := false  # True once a Mid reviewed it: no 1.25x bonus for a direct reply after that.
 var stars := 0  # Customer rating, 1-5, set when solved.
 var xp_result := 0
@@ -33,6 +37,10 @@ func subject() -> String:
 	return "Account request: %s" % requester()
 
 
+func full_tag() -> String:
+	return "%s/%s" % [chart_source, chart_tag]
+
+
 func kind_name() -> String:
 	return "Chart request" if kind == "chart" else "Account request"
 
@@ -42,15 +50,13 @@ func expected_email() -> String:
 
 
 func is_open() -> bool:
-	return status in [Status.NEW, Status.WAITING, Status.IN_PROGRESS]
+	return status in [Status.NEW, Status.IN_PROGRESS]
 
 
 func status_text() -> String:
 	match status:
 		Status.NEW:
 			return "New"
-		Status.WAITING:
-			return "Waiting for auto-reply"
 		Status.IN_PROGRESS:
 			return "In progress" + (" (reviewed)" if reviewed else "")
 		Status.SOLVED:

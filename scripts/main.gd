@@ -3,8 +3,12 @@ extends Control
 
 const DeskArt = preload("res://scripts/desk_art.gd")
 const ScreenOS = preload("res://scripts/screen_os.gd")
+const DeskItems = preload("res://scripts/desk_items.gd")
+const MusicPlayer = preload("res://scripts/music_player.gd")
 
 var screen: Control
+var desk_items: Control
+var music: Node
 
 
 func _ready() -> void:
@@ -17,6 +21,14 @@ func _ready() -> void:
 	screen.position = DeskArt.SCREEN_RECT.position
 	screen.size = DeskArt.SCREEN_RECT.size
 	add_child(screen)
+
+	desk_items = DeskItems.new()
+	desk_items.set_anchors_preset(PRESET_FULL_RECT)
+	add_child(desk_items)
+
+	music = MusicPlayer.new()
+	add_child(music)
+	screen.set_music(music)
 
 
 func _unhandled_input(event: InputEvent) -> void:
