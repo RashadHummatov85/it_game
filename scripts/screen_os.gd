@@ -361,11 +361,13 @@ func help_steps(kind: String) -> Array:
 		"flow":
 			middle = [
 				{"text": "Data flow requests are solved in [b]Flow Studio[/b] (F4).", "target": func(): return hd.open_tool_btn, "app": "helpdesk"},
-				{"text": "The ticket lists [b]3 steps[/b]. Click the blocks here to put them in the steps (blue = from, orange = do, green = to).",
+				{"text": "Drag blocks from here onto the canvas, or just click them. If a block is selected, the next one is added after it and [b]connected automatically[/b].",
 					"target": func(): return flows.palette, "app": "flows"},
-				{"text": "Pick the [b]client[/b] in step 1 and the [b]department[/b] in step 3.",
-					"target": func(): return flows.recipe, "app": "flows"},
-				{"text": "Check it matches the ticket, then press [b]Deploy flow[/b].", "target": func(): return flows.deploy_btn, "app": "flows"},
+				{"text": "To connect by hand, drag from a block's [b]right dot[/b] to the next block. Wrong wire? Click it, then its red [b]×[/b].",
+					"target": func(): return flows.canvas, "app": "flows"},
+				{"text": "Click the blue [b]Data Source[/b] or the green [b]Destination[/b] block and pick the client or department from this list.",
+					"target": func(): return flows.label_option, "app": "flows"},
+				{"text": "The flow must be exactly what the customer asked. Then press [b]Deploy flow[/b].", "target": func(): return flows.deploy_btn, "app": "flows"},
 			]
 	return first + middle + last
 

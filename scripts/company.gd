@@ -108,71 +108,75 @@ static func random_source_tag() -> Array:
 	return [source, tag]
 
 
-## Flow Studio is a simple 3-step recipe: 1. Get data from -> 2. Do something -> 3. Send to.
-## Each block belongs to one step ("slot"). Clients are picked on step 1, departments on step 3.
-const FLOW_SLOTS := ["source", "action", "dest"]
-const FLOW_SLOT_TITLES := {"source": "1. Get data from", "action": "2. Do something", "dest": "3. Send to"}
-const FLOW_SLOT_COLORS := {"source": Color("#1a73e8"), "action": Color("#e37400"), "dest": Color("#188038")}
-
+## Blocks for the Flow Studio app (a small node editor), with plain-language names.
+## Only a few blocks, to keep it simple. "label": what the player picks on the block from a list
+## ("client" = which client company the data comes from, "department" = who gets it, "" = nothing).
 const FLOW_BLOCKS := {
-	"database": {"name": "Database", "slot": "source", "tip": "Data stored in a client's database"},
-	"api": {"name": "Online App", "slot": "source", "tip": "Data from a client's online app"},
-	"csv": {"name": "Spreadsheet", "slot": "source", "tip": "A spreadsheet file a client sends"},
-	"sensor": {"name": "Sensor", "slot": "source", "tip": "Readings from a client's sensors"},
-	"extract": {"name": "Copy Data", "slot": "action", "tip": "Copy the data as it is"},
-	"filter": {"name": "Keep Only Some", "slot": "action", "tip": "Keep only the rows that matter"},
-	"transform": {"name": "Change Format", "slot": "action", "tip": "Change the data to our format"},
-	"aggregate": {"name": "Summarize", "slot": "action", "tip": "Make totals and summaries"},
-	"anonymize": {"name": "Hide Personal Info", "slot": "action", "tip": "Remove names and personal details"},
-	"validate": {"name": "Check Data", "slot": "action", "tip": "Throw away broken data"},
-	"datalake": {"name": "Storage", "slot": "dest", "tip": "Save it for a department"},
-	"dashboard": {"name": "Dashboard", "slot": "dest", "tip": "Show it on a department's screen"},
-	"email": {"name": "Send Email", "slot": "dest", "tip": "Email it to a department"},
-	"alert": {"name": "Send Alert", "slot": "dest", "tip": "Warn a department right away"},
+	"source": {"name": "Data Source", "group": "Get data from", "label": "client", "tip": "Data from one of our client companies"},
+	"filter": {"name": "Keep Only Some", "group": "Do something", "label": "", "tip": "Keep only the rows that matter"},
+	"transform": {"name": "Change Format", "group": "Do something", "label": "", "tip": "Change the data to our format"},
+	"anonymize": {"name": "Hide Personal Info", "group": "Do something", "label": "", "tip": "Remove names and personal details"},
+	"dest": {"name": "Destination", "group": "Send to", "label": "department", "tip": "Send the data to one of our departments"},
 }
 
-## Our client companies (all made up). Picked from a list on step 1.
+const FLOW_GROUP_COLORS := {
+	"Get data from": Color("#1a73e8"),
+	"Do something": Color("#e37400"),
+	"Send to": Color("#188038"),
+}
+
+## Our client companies (all made up). Picked from a list on the Data Source block.
 const CLIENTS := ["Petrolink", "Caspian Retail", "BlueRiver Bank", "WareHub", "AdSync", "Medora Clinic", "Tellora Telecom", "Nimbus CRM"]
 
-## Flow ticket scenarios: which client and block for each step, and the department that gets it.
+## Flow ticket scenarios: Data Source (client) -> action -> Destination (department).
 const FLOW_SCENARIOS := [
-	{"title": "Petrolink data to Finance", "department": "Finance", "client": "Petrolink",
-		"source": "database", "action": "extract", "dest": "datalake", "why": "Finance needs a copy of Petrolink's data."},
-	{"title": "Nimbus CRM email for Sales", "department": "Sales", "client": "Nimbus CRM",
-		"source": "api", "action": "extract", "dest": "email", "why": "Sales wants the CRM data in their inbox."},
-	{"title": "WareHub orders on a dashboard", "department": "Support", "client": "WareHub",
-		"source": "csv", "action": "filter", "dest": "dashboard", "why": "Support only wants to see the shipped orders."},
-	{"title": "Medora Clinic data for HR", "department": "HR", "client": "Medora Clinic",
-		"source": "database", "action": "anonymize", "dest": "datalake", "why": "Patient names must never be stored."},
-	{"title": "Tellora sensors alert", "department": "Engineering", "client": "Tellora Telecom",
-		"source": "sensor", "action": "filter", "dest": "alert", "why": "Engineering wants a warning when it gets too hot."},
-	{"title": "Caspian Retail data check", "department": "Marketing", "client": "Caspian Retail",
-		"source": "api", "action": "validate", "dest": "datalake", "why": "Some of their data is broken, so it needs a check first."},
-	{"title": "BlueRiver Bank totals", "department": "Finance", "client": "BlueRiver Bank",
-		"source": "database", "action": "aggregate", "dest": "email", "why": "Finance only needs the totals."},
-	{"title": "AdSync report", "department": "Marketing", "client": "AdSync",
-		"source": "csv", "action": "aggregate", "dest": "dashboard", "why": "Marketing wants a short summary of the ad numbers."},
-	{"title": "Caspian Retail sales email", "department": "Sales", "client": "Caspian Retail",
-		"source": "api", "action": "transform", "dest": "email", "why": "Their data is in a different format than ours."},
+	{"title": "WareHub orders for Support", "department": "Support", "client": "WareHub", "action": "filter",
+		"why": "Support only wants the shipped orders."},
+	{"title": "Medora Clinic data for HR", "department": "HR", "client": "Medora Clinic", "action": "anonymize",
+		"why": "Patient names must never be stored."},
+	{"title": "Tellora sensor data", "department": "Engineering", "client": "Tellora Telecom", "action": "filter",
+		"why": "Engineering only needs the too-hot readings."},
+	{"title": "Caspian Retail sales data", "department": "Sales", "client": "Caspian Retail", "action": "transform",
+		"why": "Their data is in a different format than ours."},
+	{"title": "Petrolink data for Finance", "department": "Finance", "client": "Petrolink", "action": "transform",
+		"why": "Finance can't read Petrolink's format."},
+	{"title": "BlueRiver Bank customers", "department": "Marketing", "client": "BlueRiver Bank", "action": "anonymize",
+		"why": "We may not see the bank's customer names."},
+	{"title": "AdSync ad numbers", "department": "Marketing", "client": "AdSync", "action": "filter",
+		"why": "Marketing only wants this month's ads."},
+	{"title": "Nimbus CRM leads", "department": "Sales", "client": "Nimbus CRM", "action": "transform",
+		"why": "Sales needs the leads in our format."},
+	{"title": "Medora Clinic bills", "department": "Finance", "client": "Medora Clinic", "action": "anonymize",
+		"why": "Finance needs the bills without patient names."},
 ]
 
 
-## Blocks that go in one step ("source", "action" or "dest"), in display order.
-static func flow_blocks_for(slot: String) -> Array:
-	var out := []
-	for type in FLOW_BLOCKS:
-		if FLOW_BLOCKS[type]["slot"] == slot:
-			out.append(type)
-	return out
+## The blocks a scenario needs, in order: [block id, client/department ("" = none)].
+static func flow_chain(sc: Dictionary) -> Array:
+	return [["source", sc["client"]], [sc["action"], ""], ["dest", sc["department"]]]
 
 
-## The three lines a customer writes, e.g. "Get data from: Petrolink Database".
+## The three lines a customer writes in the ticket.
 static func flow_recipe_lines(sc: Dictionary) -> Array:
 	return [
-		"1. Get data from: %s %s" % [sc["client"], FLOW_BLOCKS[sc["source"]]["name"]],
-		"2. Do something: %s" % FLOW_BLOCKS[sc["action"]]["name"],
-		"3. Send to: %s (%s)" % [FLOW_BLOCKS[sc["dest"]]["name"], sc["department"]],
+		"1. Data Source: %s" % sc["client"],
+		"2. %s" % FLOW_BLOCKS[sc["action"]]["name"],
+		"3. Destination: %s" % sc["department"],
 	]
+
+
+static func flow_label_options(block_type: String) -> Array:
+	match FLOW_BLOCKS[block_type]["label"]:
+		"client":
+			return CLIENTS
+		"department":
+			return DEPARTMENTS
+	return []
+
+
+static func flow_step_text(step: Array) -> String:
+	var name: String = FLOW_BLOCKS[step[0]]["name"]
+	return name if step[1] == "" else "%s (%s)" % [name, step[1]]
 
 
 static func department_list() -> Array:

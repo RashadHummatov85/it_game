@@ -22,7 +22,7 @@ Items marked **(guess)** are my assumptions, not decided yet.
 - The game starts on a **desktop** with app icons (Helpdesk, Workspace Admin, Charts, Flow Studio, Market).
   Apps open as windows with – (minimize) and × (close); open apps show in the taskbar.
   Taskbar buttons can be dragged to change their order (saved in settings; Ctrl+Tab follows it).
-- Account and chart tickets have **Copy** buttons (names, username, source/TAG) to paste with Ctrl+V.
+- Ticket text can be selected with the mouse and copied (Ctrl+C or right-click), then pasted with Ctrl+V, like a real app.
 - Alt+Tab would leave the game, so switching uses **F1-F5** (one key per app), **Ctrl+Tab** (cycle open
   apps with a small switcher popup) and **Esc** (desktop). **(guess: chosen to avoid typing conflicts in text fields)**
 
@@ -86,15 +86,15 @@ In **Charts** the player types `petrolink/HBO14OIL_IMPORT`, picks the type and p
 
 ### Ticket type: data flow request
 The customer writes why they need it and lists **3 steps**, e.g.
-"1. Get data from: Medora Clinic Database / 2. Do something: Hide Personal Info / 3. Send to: Storage (HR)".
-The player builds it in **Flow Studio**, a simple 3-step recipe (round 8: the free node canvas with wires was
-too hard, so it was replaced):
-- Three step cards: **1. Get data from** (blue) → **2. Do something** (orange) → **3. Send to** (green).
-- 14 plain-language blocks under the cards: Database, Online App, Spreadsheet, Sensor; Copy Data,
-  Keep Only Some, Change Format, Summarize, Hide Personal Info, Check Data; Storage, Dashboard, Send Email,
-  Send Alert. Click a block (or drag it) and it goes into its own step. × empties a step.
-- Step 1 picks one of our (made-up) **client companies** from a list; step 3 picks a department.
-- 9 scenarios. The flow must match exactly; a wrong answer says which step is wrong.
+"1. Data Source: Medora Clinic / 2. Hide Personal Info / 3. Destination: HR".
+The player builds it in **Flow Studio** (original node editor, inspired by tools like Node-RED): drag blocks
+onto a canvas, connect them with wires, pick names from lists, then **Deploy**.
+- Only 5 blocks (round 8, kept small on purpose): **Data Source** (picks a made-up client company),
+  3 actions (**Keep Only Some**, **Change Format**, **Hide Personal Info**) and **Destination** (picks a department).
+- 9 scenarios, each Data Source → action → Destination.
+- Adding a block while another is selected connects them automatically. A wrong wire is removed by clicking
+  it and then its red ×, or the Delete key.
+- The flow must match exactly what the customer asked (no extra blocks or wires).
   Scoring: 5 stars under 90 s, 4 under 150 s, 4 XP per star, wrong -8.
 
 ### Music

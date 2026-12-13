@@ -5,7 +5,7 @@ You start as a junior helpdesk agent and solve customer tickets on the computer 
 
 ![Desktop](docs/screenshots/desktop.png)
 ![Flow Studio](docs/screenshots/flow.png)
-![Copy buttons](docs/screenshots/copy.png)
+![Select and copy](docs/screenshots/copy.png)
 
 The full vision (roles, review flow, multiplayer, XP rules) is in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -46,13 +46,13 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
      (customer says "Source: petrolink, Data tag: HBO14OIL_IMPORT", you type `petrolink/HBO14OIL_IMPORT`).
      Pick the chart type (10 kinds) and the period (8 periods, or **Default** when the customer
      didn't mention one), then press **Build chart**.
-   - **Data flow request**: the ticket lists 3 steps. Open **Flow Studio** and click (or drag) one
-     block for each step: **1. Get data from** (blue, then pick the client), **2. Do something** (orange),
-     **3. Send to** (green, then pick the department). Press **Deploy flow**. It must match the ticket.
-     Clicking another block replaces the one in that step; × empties a step.
-   - **Copy buttons**: account and chart tickets have Copy buttons under the message (first name, last name,
-     username, or `source/TAG`). Click one, then paste with **Ctrl+V** in the other app. You can also select
-     text in the message and press Ctrl+C.
+   - **Data flow request**: the ticket lists 3 steps. Open **Flow Studio** and drag (or click) the blocks
+     onto the canvas: **Data Source** (pick the client), one action (**Keep Only Some**, **Change Format** or
+     **Hide Personal Info**) and **Destination** (pick the department). A new block is connected after the
+     selected one automatically, or drag from a block's right dot to the next block. Wrong wire? Click it,
+     then its red ×. Press **Deploy flow**; it must match the ticket exactly.
+   - **Copying text**: like a real app, drag over text in a ticket with the mouse to select it, then press
+     **Ctrl+C** (or right-click > Copy), and paste with **Ctrl+V** in Workspace Admin or Charts.
 4. Back in Helpdesk, either:
    - **Ask Mid to review** (safe): Farid checks it (his message pops up at the top of the monitor for
      5 seconds). If it's right, he sends it and you get the normal star XP. If not, fix it and try again.

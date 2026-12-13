@@ -1,53 +1,48 @@
-## Flow Studio: move data from a client to one of our teams in 3 simple steps.
-##   1. Get data from (a blue block + a client)
-##   2. Do something  (an orange block)
-##   3. Send to       (a green block + a department)
-## Click a block (or drag it) to put it in its step, pick the names, then press Deploy.
+## Flow Studio: build data pipelines by dragging blocks onto a canvas and connecting them.
 extends Control
 
 const UI = preload("res://scripts/ui_kit.gd")
 const Company = preload("res://scripts/company.gd")
+const FlowCanvas = preload("res://scripts/apps/flow_canvas.gd")
 
-var palette: Control        # The block buttons at the bottom.
-var recipe: Control         # The three step cards.
-var client_option: OptionButton
-var dept_option: OptionButton
+var canvas: Control
+var palette: Control
+var bottom_bar: Control
+var label_option: OptionButton
 var deploy_btn: Button
-var chosen := {"source": "", "action": "", "dest": ""}
-
-var _slot_name := {}   # slot -> Label showing the chosen block
-var _slot_card := {}   # slot -> PanelContainer
+var _selected_label: Label
 var _status: Label
 
 
-## A block button: click it to put it in its step, or drag it onto the step.
-class BlockChip extends Button:
+## A palette entry you can drag onto the canvas (or click to add).
+class PaletteBlock extends Button:
 	var block_type := ""
 	var _press_pos = null
 
 	func _gui_input(event: InputEvent) -> void:
+		# Start the drag ourselves once the mouse moves a few pixels with the button held.
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			_press_pos = event.position if event.pressed else null
 		elif event is InputEventMouseMotion and _press_pos != null:
 			if event.position.distance_to(_press_pos) > 6.0:
 				_press_pos = null
-				var preview := Label.new()
-				preview.text = "  " + text + "  "
-				preview.add_theme_color_override("font_color", Color.WHITE)
-				preview.add_theme_stylebox_override("normal", get_theme_stylebox("normal"))
-				force_drag({"flow_block": block_type}, preview)
+				force_drag({"flow_block": block_type}, _make_preview())
 
+	func _get_drag_data(_at: Vector2):
+		set_drag_preview(_make_preview())
+		return {"flow_block": block_type}
 
-## A step card that accepts dropped blocks of its own kind.
-class SlotCard extends PanelContainer:
-	var slot := ""
-	var on_drop: Callable
-
-	func _can_drop_data(_at: Vector2, data) -> bool:
-		return data is Dictionary and data.has("flow_block") and Company.FLOW_BLOCKS[data["flow_block"]]["slot"] == slot
-
-	func _drop_data(_at: Vector2, data) -> void:
-		on_drop.call(data["flow_block"])
+	func _make_preview() -> Control:
+		var preview := Label.new()
+		preview.text = "  " + text + "  "
+		preview.add_theme_color_override("font_color", Color.WHITE)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = (get_theme_stylebox("normal") as StyleBoxFlat).bg_color
+		sb.set_corner_radius_all(6)
+		sb.content_margin_top = 4
+		sb.content_margin_bottom = 4
+		preview.add_theme_stylebox_override("normal", sb)
+		return preview
 
 
 func _ready() -> void:
@@ -58,193 +53,136 @@ func _ready() -> void:
 
 	var header := PanelContainer.new()
 	header.add_theme_stylebox_override("panel", UI.box(UI.ORANGE, 0, Color.TRANSPARENT, 0, 6))
-	header.add_child(UI.label("Flow Studio  ·  Move data from a client to our team in 3 steps", 16, Color.WHITE))
+	header.add_child(UI.label("Flow Studio  ·  Move data from our clients to our teams", 16, Color.WHITE))
 	root.add_child(header)
 
-	var body := VBoxContainer.new()
+	var body := HBoxContainer.new()
 	body.size_flags_vertical = SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 8)
-	body.size_flags_horizontal = SIZE_EXPAND_FILL
-	var pad := MarginContainer.new()
-	pad.size_flags_horizontal = SIZE_EXPAND_FILL
-	pad.size_flags_vertical = SIZE_EXPAND_FILL
-	for side in ["left", "right", "top", "bottom"]:
-		pad.add_theme_constant_override("margin_" + side, 10)
-	pad.add_child(body)
-	# The steps scroll if the window is small; the Deploy bar below always stays visible.
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.add_child(pad)
-	root.add_child(scroll)
+	body.add_theme_constant_override("separation", 0)
+	root.add_child(body)
 
-	body.add_child(UI.label("Copy the 3 steps from the ticket: click a block to put it in its step.", 13, UI.TEXT_MUTED))
-	recipe = _build_recipe()
-	body.add_child(recipe)
 	palette = _build_palette()
 	body.add_child(palette)
 
-	var bar_panel := PanelContainer.new()
-	bar_panel.add_theme_stylebox_override("panel", UI.box(UI.CARD, 0, UI.BORDER, 0, 8))
-	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 8)
-	bar_panel.add_child(bar)
-	_status = UI.label("", 13, UI.TEXT_MUTED)
-	_status.size_flags_horizontal = SIZE_EXPAND_FILL
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(300, 0)  # Keeps the wrapped text from growing tall before layout.
-	bar.add_child(_status)
-	var clear := UI.button("Clear", true)
-	clear.pressed.connect(clear_all)
-	bar.add_child(clear)
-	deploy_btn = UI.button("Deploy flow")
-	deploy_btn.pressed.connect(_on_deploy)
-	bar.add_child(deploy_btn)
-	root.add_child(bar_panel)
-	_refresh()
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 0)
+	body.add_child(right)
 
+	canvas = FlowCanvas.new()
+	canvas.size_flags_vertical = SIZE_EXPAND_FILL
+	canvas.selection_changed.connect(_on_selection_changed)
+	right.add_child(canvas)
 
-func _build_recipe() -> Control:
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", UI.box(UI.CARD, 0, UI.BORDER, 0, 5))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	bar.add_child(v)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
-	for i in Company.FLOW_SLOTS.size():
-		var slot: String = Company.FLOW_SLOTS[i]
-		if i > 0:
-			var arrow := UI.label("➜", 26, UI.TEXT_MUTED)
-			arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			row.add_child(arrow)
-		var card := SlotCard.new()
-		card.slot = slot
-		card.on_drop = pick_block
-		card.size_flags_horizontal = SIZE_EXPAND_FILL
-		card.custom_minimum_size = Vector2(0, 118)
-		_slot_card[slot] = card
-		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 6)
-		v.mouse_filter = MOUSE_FILTER_PASS
-		card.add_child(v)
-		var top := HBoxContainer.new()
-		top.mouse_filter = MOUSE_FILTER_PASS
-		var title := UI.label(Company.FLOW_SLOT_TITLES[slot], 14, Company.FLOW_SLOT_COLORS[slot])
-		title.size_flags_horizontal = SIZE_EXPAND_FILL
-		top.add_child(title)
-		var x := UI.button("×", true)
-		x.tooltip_text = "Empty this step"
-		x.focus_mode = FOCUS_NONE
-		x.pressed.connect(func(): clear_slot(slot))
-		top.add_child(x)
-		v.add_child(top)
-		var name_label := UI.label("", 17, UI.TEXT)
-		_slot_name[slot] = name_label
-		v.add_child(name_label)
-		if slot == "source":
-			client_option = _make_option("Choose the client...", Company.CLIENTS)
-			v.add_child(client_option)
-		elif slot == "dest":
-			dept_option = _make_option("Choose the department...", Company.department_list())
-			v.add_child(dept_option)
-		row.add_child(card)
-	return row
-
-
-func _make_option(first: String, items: Array) -> OptionButton:
-	var o := OptionButton.new()
-	o.add_item(first)
-	for it in items:
-		o.add_item(it)
-	o.item_selected.connect(func(_i): _status.text = "")
-	return o
+	_selected_label = UI.label("No block selected", 13, UI.TEXT_MUTED)
+	_selected_label.custom_minimum_size = Vector2(130, 0)
+	row.add_child(_selected_label)
+	label_option = OptionButton.new()
+	label_option.size_flags_horizontal = SIZE_EXPAND_FILL
+	label_option.disabled = true
+	label_option.item_selected.connect(_on_label_picked)
+	row.add_child(label_option)
+	var del := UI.button("Delete", true)
+	del.tooltip_text = "Delete the selected block or connection (Delete key)"
+	del.pressed.connect(func(): canvas.delete_selected())
+	row.add_child(del)
+	var clear := UI.button("Clear", true)
+	clear.pressed.connect(func():
+		canvas.clear_all()
+		_status.text = "")
+	row.add_child(clear)
+	deploy_btn = UI.button("Deploy flow")
+	deploy_btn.pressed.connect(_on_deploy)
+	row.add_child(deploy_btn)
+	v.add_child(row)
+	_status = UI.label("Wrong connection? Click the wire, then its red × (or press Delete).", 12, UI.TEXT_MUTED)
+	v.add_child(_status)
+	right.add_child(bar)
+	bottom_bar = bar
 
 
 func _build_palette() -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	for slot in Company.FLOW_SLOTS:
-		var panel := PanelContainer.new()
-		panel.size_flags_horizontal = SIZE_EXPAND_FILL
-		panel.add_theme_stylebox_override("panel", UI.box(Color("#f1f3f4"), 6, UI.BORDER, 1, 6))
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 4)
-		panel.add_child(col)
-		var color: Color = Company.FLOW_SLOT_COLORS[slot]
-		col.add_child(UI.label(Company.FLOW_SLOT_TITLES[slot].substr(3).to_upper(), 11, UI.TEXT_MUTED))
-		var grid := GridContainer.new()
-		grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 4)
-		grid.add_theme_constant_override("v_separation", 4)
-		col.add_child(grid)
-		for type in Company.flow_blocks_for(slot):
-			var b := BlockChip.new()
-			b.block_type = type
-			b.text = Company.FLOW_BLOCKS[type]["name"]
-			b.tooltip_text = Company.FLOW_BLOCKS[type]["tip"]
-			b.focus_mode = FOCUS_NONE
-			b.size_flags_horizontal = SIZE_EXPAND_FILL
-			b.add_theme_font_size_override("font_size", 13)
-			b.add_theme_color_override("font_color", Color.WHITE)
-			b.add_theme_color_override("font_hover_color", Color.WHITE)
-			b.add_theme_color_override("font_pressed_color", Color.WHITE)
-			b.add_theme_stylebox_override("normal", UI.box(color, 5, Color.TRANSPARENT, 0, 5))
-			b.add_theme_stylebox_override("hover", UI.box(color.lightened(0.15), 5, Color.TRANSPARENT, 0, 5))
-			b.add_theme_stylebox_override("pressed", UI.box(color.darkened(0.15), 5, Color.TRANSPARENT, 0, 5))
-			b.pressed.connect(func(): pick_block(type))
-			grid.add_child(b)
-		row.add_child(panel)
-	return row
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.box(Color("#f1f3f4"), 0, UI.BORDER, 0, 6))
+	panel.custom_minimum_size = Vector2(150, 0)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 3)
+	scroll.add_child(list)
+	var group := ""
+	for type in Company.FLOW_BLOCKS:
+		var info: Dictionary = Company.FLOW_BLOCKS[type]
+		if info["group"] != group:
+			group = info["group"]
+			list.add_child(UI.label(group.to_upper(), 11, UI.TEXT_MUTED))
+		var b := PaletteBlock.new()
+		b.block_type = type
+		b.text = info["name"]
+		b.tooltip_text = info["tip"] + "\nDrag onto the canvas, or click to add."
+		b.focus_mode = FOCUS_NONE
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.mouse_default_cursor_shape = CURSOR_DRAG
+		var color: Color = Company.FLOW_GROUP_COLORS[group]
+		b.add_theme_font_size_override("font_size", 13)
+		b.add_theme_stylebox_override("normal", UI.box(color, 5, Color.TRANSPARENT, 0, 3))
+		b.add_theme_stylebox_override("hover", UI.box(color.lightened(0.15), 5, Color.TRANSPARENT, 0, 3))
+		b.add_theme_stylebox_override("pressed", UI.box(color.darkened(0.15), 5, Color.TRANSPARENT, 0, 3))
+		b.pressed.connect(func(): add_block_at_free_spot(type))
+		list.add_child(b)
+	return panel
 
 
-## Puts a block in its step (replacing what was there).
-func pick_block(type: String) -> void:
-	chosen[Company.FLOW_BLOCKS[type]["slot"]] = type
-	_status.text = ""
-	_refresh()
+## Clicking a palette block adds it: to the right of the selected block (and connected to it),
+## or at the next free spot. Drag and drop also works.
+func add_block_at_free_spot(type: String) -> Dictionary:
+	var pos: Vector2
+	if canvas.selected != null:
+		pos = canvas.selected["pos"] + Vector2(175, 0)
+		if pos.x + canvas.NODE_SIZE.x > canvas.size.x - 10:
+			pos = Vector2(20, canvas.selected["pos"].y + 75)
+	else:
+		var i: int = canvas.nodes.size()
+		pos = Vector2(20 + (i % 3) * 175, 20 + (i / 3 % 5) * 75)
+	return canvas.add_block(type, pos)
 
 
-func clear_slot(slot: String) -> void:
-	chosen[slot] = ""
-	if slot == "source":
-		client_option.select(0)
-	elif slot == "dest":
-		dept_option.select(0)
-	_refresh()
+func _on_selection_changed(n) -> void:
+	label_option.clear()
+	if n == null:
+		_selected_label.text = "No block selected"
+		label_option.disabled = true
+		label_option.add_item("click a block")
+		return
+	var info: Dictionary = Company.FLOW_BLOCKS[n["type"]]
+	_selected_label.text = "Selected: " + info["name"]
+	var options := Company.flow_label_options(n["type"])
+	label_option.disabled = options.is_empty()
+	if options.is_empty():
+		label_option.add_item("nothing to pick for this block")
+		return
+	label_option.add_item("Choose a %s..." % info["label"])
+	for o in options:
+		label_option.add_item(o)
+	label_option.select(maxi(0, options.find(n["label"]) + 1))
 
 
-func clear_all() -> void:
-	for slot in Company.FLOW_SLOTS:
-		clear_slot(slot)
-	_status.text = ""
-
-
-## Picks a client / department by name (used by tests too).
-func set_client(client_name: String) -> void:
-	client_option.select(Company.CLIENTS.find(client_name) + 1)
-
-
-func set_department(dept: String) -> void:
-	dept_option.select(Company.department_list().find(dept) + 1)
-
-
-func _picked(o: OptionButton) -> String:
-	return "" if o.selected <= 0 else o.get_item_text(o.selected)
-
-
-func _refresh() -> void:
-	for slot in Company.FLOW_SLOTS:
-		var type: String = chosen[slot]
-		var color: Color = Company.FLOW_SLOT_COLORS[slot]
-		var label: Label = _slot_name[slot]
-		if type == "":
-			label.text = "Empty: click a block below"
-			label.add_theme_color_override("font_color", UI.TEXT_MUTED)
-			_slot_card[slot].add_theme_stylebox_override("panel", UI.box(Color.WHITE, 8, color.lightened(0.5), 2, 10))
-		else:
-			label.text = Company.FLOW_BLOCKS[type]["name"]
-			label.add_theme_color_override("font_color", color.darkened(0.2))
-			_slot_card[slot].add_theme_stylebox_override("panel", UI.box(color.lightened(0.88), 8, color, 2, 10))
+func _on_label_picked(index: int) -> void:
+	if canvas.selected != null and index > 0:
+		canvas.set_label(canvas.selected, label_option.get_item_text(index))
 
 
 func _on_deploy() -> void:
-	var err := Game.deploy_flow(chosen["source"], _picked(client_option), chosen["action"], chosen["dest"], _picked(dept_option))
+	var err := Game.deploy_flow(canvas.nodes, canvas.edges)
 	if err.is_empty():
 		_status.add_theme_color_override("font_color", UI.GREEN)
 		_status.text = "Flow deployed. Go back to Helpdesk and reply to the customer."
