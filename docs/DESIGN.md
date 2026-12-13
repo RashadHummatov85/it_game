@@ -101,7 +101,7 @@ onto a canvas, connect them with wires, pick names from lists, then **Deploy**.
 - Round 9: times were raised because normal play mostly gave 2 stars; clocks also stop while help notes show.
 
 ### Music
-- Off at the start. Three albums to buy in the Market: Slow Hours (lo-fi), Open Office (upbeat pop), Server Room (rock), 5 original songs each, made by `tools/make_music.py` / `tools/make_albums.py` (CC0). The first album unlocks a music player in the taskbar tray (^): cover drawn in code, song and band, seek bar, back / play-pause / next, volume (15% by default), album buttons. Albums play through and loop.
+- Off at the start. Three albums to buy in the Market: Lo-Fi and Chill (Holizna), Happy Electronic (Holizna), Server Room Rock (various), 5 real CC0 songs each from OpenGameArt.org (see audio/music/LICENSES.md). The first album unlocks a music player in the taskbar tray (^): cover drawn in code, song and band, seek bar, back / play-pause / next, volume (15% by default), album buttons. Albums play through and loop.
 - Extra tracks must be CC0 / public domain, listed in `audio/music/LICENSES.md`.
 
 ## Future scope (not built yet)

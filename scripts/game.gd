@@ -36,40 +36,40 @@ const MARKET_ITEMS := {
 	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 45.0},
 }
 
-## Music albums for the player in the taskbar tray. All tracks are original, made by code
-## for this game (tools/make_music.py, tools/make_albums.py), CC0. See audio/music/LICENSES.md.
+## Music albums for the player in the taskbar tray. Real songs, all CC0 (public domain) from
+## OpenGameArt.org, so they are free to use in a Steam game. Sources: audio/music/LICENSES.md.
 const ALBUMS := {
 	"album_slow": {
-		"name": "Slow Hours", "genre": "Slow", "artist": "Desk Plant Trio", "price": 15.0,
+		"name": "Lo-Fi and Chill", "genre": "Slow", "artist": "Holizna", "price": 15.0,
 		"description": "Soft lo-fi beats for calm, focused work.",
 		"tracks": [
-			{"title": "Calm Desk", "file": "res://audio/music/calm_desk.ogg"},
-			{"title": "Rainy Queue", "file": "res://audio/music/slow_rainy_queue.ogg"},
-			{"title": "Coffee Break", "file": "res://audio/music/slow_coffee_break.ogg"},
-			{"title": "Night Shift", "file": "res://audio/music/slow_night_shift.ogg"},
-			{"title": "Server Hum", "file": "res://audio/music/slow_server_hum.ogg"},
+			{"title": "First Snow", "file": "res://audio/music/slow_first_snow.ogg", "artist": "Holizna"},
+			{"title": "Laundry On The Wire", "file": "res://audio/music/slow_laundry_on_the_wire.ogg", "artist": "Holizna"},
+			{"title": "Keeping Cool", "file": "res://audio/music/slow_keeping_cool.ogg", "artist": "Holizna"},
+			{"title": "Windows Down", "file": "res://audio/music/slow_windows_down.ogg", "artist": "Holizna"},
+			{"title": "2 Hour Delay", "file": "res://audio/music/slow_2_hour_delay.ogg", "artist": "Holizna"},
 		],
 	},
 	"album_generic": {
-		"name": "Open Office", "genre": "Generic", "artist": "The Auto-Replies", "price": 25.0,
-		"description": "Bright, upbeat office pop. Good for a busy queue.",
+		"name": "Happy Electronic", "genre": "Generic", "artist": "Holizna", "price": 25.0,
+		"description": "Bright, upbeat electronic pop. Good for a busy queue.",
 		"tracks": [
-			{"title": "Open Office", "file": "res://audio/music/generic_open_office.ogg"},
-			{"title": "Inbox Zero", "file": "res://audio/music/generic_inbox_zero.ogg"},
-			{"title": "Sync Meeting", "file": "res://audio/music/generic_sync_meeting.ogg"},
-			{"title": "Fresh Login", "file": "res://audio/music/generic_fresh_login.ogg"},
-			{"title": "Cloud Nine", "file": "res://audio/music/generic_cloud_nine.ogg"},
+			{"title": "Back In The 80s", "file": "res://audio/music/generic_back_in_the_80s.ogg", "artist": "Holizna"},
+			{"title": "A Small Town On Pluto", "file": "res://audio/music/generic_small_town_on_pluto.ogg", "artist": "Holizna"},
+			{"title": "Happy Dance", "file": "res://audio/music/generic_happy_dance.ogg", "artist": "Holizna"},
+			{"title": "Bouncing", "file": "res://audio/music/generic_bouncing.ogg", "artist": "Holizna"},
+			{"title": "Love Love Love", "file": "res://audio/music/generic_love_love_love.ogg", "artist": "Holizna"},
 		],
 	},
 	"album_rock": {
-		"name": "Server Room", "genre": "Rock", "artist": "Kernel Panic", "price": 40.0,
+		"name": "Server Room Rock", "genre": "Rock", "artist": "Various artists", "price": 40.0,
 		"description": "Loud guitars and drums for when the tickets pile up.",
 		"tracks": [
-			{"title": "Server Room", "file": "res://audio/music/rock_server_room.ogg"},
-			{"title": "Reboot", "file": "res://audio/music/rock_reboot.ogg"},
-			{"title": "Critical Ticket", "file": "res://audio/music/rock_critical_ticket.ogg"},
-			{"title": "Overtime", "file": "res://audio/music/rock_overtime.ogg"},
-			{"title": "Firewall", "file": "res://audio/music/rock_firewall.ogg"},
+			{"title": "Action Track", "file": "res://audio/music/rock_action_track.ogg", "artist": "LushoGames"},
+			{"title": "Punk Rock Metal", "file": "res://audio/music/rock_punk_rock_metal.ogg", "artist": "Madworld Games"},
+			{"title": "Epic Rock Battle Theme", "file": "res://audio/music/rock_epic_rock_battle.ogg", "artist": "HydroGene"},
+			{"title": "Fight for Better Future", "file": "res://audio/music/rock_fight_for_better_future.ogg", "artist": "nene"},
+			{"title": "Fast Cheerful Punk Rock", "file": "res://audio/music/rock_fast_cheerful_punk.ogg", "artist": "annandistance"},
 		],
 	},
 }

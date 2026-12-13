@@ -92,5 +92,4 @@ To add tracks, see [audio/music/LICENSES.md](audio/music/LICENSES.md) (CC0 / pub
 | `scripts/apps/` | The in-game apps: Helpdesk, Workspace Admin, Charts, Flow Studio and Market |
 | `scripts/accessories/` | Desk accessories (drawn in code) |
 | `audio/music/` | Background music and its licenses |
-| `tools/make_music.py`, `tools/make_albums.py` | Scripts that generated the music |
 | `tests/smoke_test.tscn` | Automatic check: `godot --headless --path . res://tests/smoke_test.tscn` |

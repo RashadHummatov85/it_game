@@ -189,7 +189,7 @@ func refresh() -> void:
 		artist_label.text = "Buy an album in the Market"
 	else:
 		title_label.text = t["title"]
-		artist_label.text = "%s  ·  %s (%d/%d)" % [a["artist"], a["name"], Music.track_index + 1, a["tracks"].size()]
+		artist_label.text = "%s  ·  %s (%d/%d)" % [t.get("artist", a["artist"]), a["name"], Music.track_index + 1, a["tracks"].size()]
 	play_btn.kind = "pause" if Music.is_playing() else "play"
 	play_btn.queue_redraw()
 	volume.set_value_no_signal(Music.volume)

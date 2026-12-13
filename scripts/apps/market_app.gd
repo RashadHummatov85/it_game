@@ -100,7 +100,7 @@ func _album_card(album_id: String) -> Control:
 	pic_bg.add_child(art)
 	v.add_child(pic_bg)
 	v.add_child(UI.label("%s  ·  %s" % [a["name"], a["genre"]], 16))
-	var d := UI.label("%s %d songs by %s." % [a["description"], a["tracks"].size(), a["artist"]], 12, UI.TEXT_MUTED)
+	var d := UI.label("%s %d songs by %s." % [a["description"], a["tracks"].size(), a["artist"].replace("Various artists", "5 different bands")], 12, UI.TEXT_MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	d.custom_minimum_size = Vector2(170, 34)
 	v.add_child(d)
