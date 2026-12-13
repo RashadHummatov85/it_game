@@ -156,6 +156,7 @@ func _ready() -> void:
 
 	# 7. Wallet and market.
 	var market = screen.market
+	Game.money_cents = 0.0  # Earlier tests solved tickets, which pays money.
 	market.buy_buttons["cat"].pressed.emit()
 	_check(not Game.owned_items.has("cat"), "can't buy the cat with no money")
 	Game.running = true
@@ -165,7 +166,49 @@ func _ready() -> void:
 	Game.running = false
 	_check(is_equal_approx(Game.money_cents, 0.5), "a minute of play pays 0.5 cent")
 	market.buy_buttons["cat"].pressed.emit()
+	_check(not Game.owned_items.has("cat"), "half a cent is not enough for the cat any more")
+	Game.add_money(4.5)
+	market.buy_buttons["cat"].pressed.emit()
 	_check(Game.owned_items.has("cat") and is_zero_approx(Game.money_cents), "bought the cat")
+	# Solved tickets pay 1 cent per star.
+	var mt = Game.spawn_ticket("account")
+	Game.mark_opened(mt)
+	Game._close_solved(mt, 1.0)
+	_check(mt.stars >= 2 and is_equal_approx(Game.money_cents, mt.stars * Game.CENTS_PER_STAR), "a solved ticket pays a cent per star (%s)" % Game.money_cents)
+	Game.tickets.erase(mt)
+	Game.money_cents = 0.0
+	# Music: off at the start, albums are bought in the Market and unlock the player.
+	_check(not Music.is_playing() and not Music.has_music(), "no music before buying an album")
+	_check(Game.ALBUMS.size() == 3, "three albums")
+	for album_id in Game.ALBUMS:
+		var tracks: Array = Game.ALBUMS[album_id]["tracks"]
+		_check(tracks.size() == 5, "%s has 5 songs" % album_id)
+		for tr in tracks:
+			_check(ResourceLoader.exists(tr["file"]), "song file exists: %s" % tr["file"])
+	_check(not screen.music_card.visible and screen.music_hint.visible, "tray shows a hint before the first album")
+	Game.add_money(15.0)
+	market.buy_buttons["album_slow"].pressed.emit()
+	_check(Game.owned_items.has("album_slow") and not Game.placed_items.has("album_slow"), "bought the Slow album (not put on the desk)")
+	_check(Music.has_music() and Music.album_id == "album_slow" and not Music.is_playing(), "album loaded in the player, still paused")
+	_check(screen.music_card.visible and not screen.music_hint.visible, "player shows in the tray after buying")
+	screen.music_card.play_btn.pressed.emit()
+	await get_tree().process_frame
+	_check(Music.is_playing(), "play button starts the music")
+	screen.music_card.next_btn.pressed.emit()
+	_check(Music.track_index == 1 and Music.is_playing(), "next song")
+	screen.music_card.prev_btn.pressed.emit()
+	_check(Music.track_index == 0, "previous song")
+	screen.music_card.play_btn.pressed.emit()
+	_check(not Music.is_playing(), "pause")
+	Music.seek(30.0)
+	_check(is_equal_approx(Music.position(), 30.0), "seek while paused")
+	Game.add_money(25.0)
+	market.buy_buttons["album_generic"].pressed.emit()
+	_check(Game.owned_items.has("album_generic") and Music.album_id == "album_slow", "second album doesn't switch by itself")
+	market.buy_buttons["album_generic"].pressed.emit()
+	_check(Music.album_id == "album_generic" and Music.is_playing(), "Play from the Market switches album")
+	_check(screen.music_card.album_row.visible, "album buttons show with 2+ albums")
+	Music.pause()
 	_check(main.desk_items.views.has("cat"), "cat is on the desk")
 	main.desk_items.show_put_away("cat")
 	main.desk_items.put_away_btn.pressed.emit()
@@ -194,35 +237,45 @@ func _ready() -> void:
 	_check(screen.current_app == "", "Ctrl+Tab cycles (to desktop after the last open app)")
 	screen._input(ctab)
 	_check(screen.current_app == "helpdesk", "Ctrl+Tab cycles to the first open app")
-	# Taskbar buttons can be reordered (dragging calls move_task).
+	# Taskbar buttons can be reordered.
 	var saved_order: Array[String] = Settings.taskbar_order.duplicate()
 	_check(Array(screen.open_apps) == ["helpdesk", "charts"], "taskbar starts in the usual order: %s" % [screen.open_apps])
 	screen.move_task("charts", "helpdesk")
 	_check(Array(screen.open_apps) == ["charts", "helpdesk"], "taskbar button moved left: %s" % [screen.open_apps])
-	_check(screen._task_row.get_child_count() >= 2 and screen._task_row.get_child(screen._task_row.get_child_count() - 2).text.begins_with("Charts"), "taskbar shows the new order")
+	_check(screen._task_buttons["charts"].position.x < screen._task_buttons["helpdesk"].position.x, "taskbar shows the new order")
 	screen.open_app("market")
 	screen.move_task("market", "charts", true)
 	_check(Array(screen.open_apps) == ["charts", "market", "helpdesk"], "drop after another button: %s" % [screen.open_apps])
-	var tb = screen._task_buttons["helpdesk"]
-	_check(tb._can_drop_data(Vector2.ZERO, {"task_app": "charts"}), "taskbar button accepts a dragged button")
-	tb._drop_data(Vector2(tb.size.x, 0), {"task_app": "charts"})
-	_check(Array(screen.open_apps) == ["market", "helpdesk", "charts"], "drag and drop reorders: %s" % [screen.open_apps])
+	# Dragging: the other buttons slide aside live, letting go saves the order.
+	await get_tree().process_frame
+	var hb = screen._task_buttons["helpdesk"]
+	var start_x: float = hb.position.x + 5.0
+	screen.begin_task_drag("helpdesk", start_x)
+	screen.update_task_drag(start_x - 400.0)
+	_check(Array(screen.open_apps) == ["helpdesk", "charts", "market"], "while dragging, others make room: %s" % [screen.open_apps])
+	screen._refresh_taskbar()
+	_check(screen._task_buttons["helpdesk"] == hb, "taskbar isn't rebuilt under the mouse while dragging")
+	screen.end_task_drag()
+	_check(Settings.taskbar_order.find("helpdesk") < Settings.taskbar_order.find("charts") and Settings.taskbar_order.find("charts") < Settings.taskbar_order.find("market"), "drag order saved: %s" % [Settings.taskbar_order])
+	_check(hb.dragged, "a drag doesn't count as a click")
+	hb.pressed.emit()
+	_check(screen.current_app == "market", "click after a drag ignored")
 	Settings.taskbar_order.assign(saved_order)
 	Settings.save_settings()
 	screen.close_app("market")
 	screen.close_app("charts")
 	_check(not screen.open_apps.has("charts") and screen.desktop.visible, "closing an app")
 
-	# Tray: quick settings popup with music and fullscreen.
+	# Tray: quick settings popup with the music player and fullscreen.
 	screen.toggle_tray(true)
-	_check(screen.tray.visible and screen.music_btn.is_visible_in_tree(), "tray opens with the music controls")
-	var was_muted: bool = Music.muted
-	screen.music_btn.pressed.emit()
-	_check(Music.muted != was_muted, "music on/off from the tray")
-	screen.music_btn.pressed.emit()
+	_check(screen.tray.visible and screen.music_card.is_visible_in_tree(), "tray opens with the music player")
+	screen.music_card.play_btn.pressed.emit()
+	_check(Music.is_playing() and screen.now_playing_btn.visible, "play from the tray, ♪ shows on the taskbar")
+	screen.music_card.play_btn.pressed.emit()
+	_check(not Music.is_playing() and not screen.now_playing_btn.visible, "pause from the tray")
 	screen.toggle_tray(false)
 	_check(not screen.tray.visible, "tray closes")
-	_check(Game.AUTO_REPLY_LIMIT == 30.0 and Music.DEFAULT_VOLUME <= 0.2, "30 s auto-reply, quiet default music")
+	_check(Game.AUTO_REPLY_LIMIT == 30.0 and Music.DEFAULT_VOLUME <= 0.2, "30 s auto-reply, quiet default volume")
 	# Ticket clocks stop while help is on screen.
 	var ht0 = Game.spawn_ticket("account")
 	Game.mark_opened(ht0)

@@ -324,7 +324,7 @@ func _show_detail() -> void:
 		_hint.text = "Create the account in Workspace Admin, then reply to the customer."
 
 	if t.status == Ticket.Status.SOLVED:
-		_badge.text = "%s   %s XP   (%s%s)" % [Ticket.stars_text(t.stars), _signed(t.xp_result), Ticket.format_time(t.elapsed), (", Mid checked" if t.reviewed else "") + (", late auto-reply" if t.auto_reply_missed else "")]
+		_badge.text = "%s   %s XP   +%s   (%s%s)" % [Ticket.stars_text(t.stars), _signed(t.xp_result), Game.format_money(t.cents_result), Ticket.format_time(t.elapsed), (", Mid checked" if t.reviewed else "") + (", late auto-reply" if t.auto_reply_missed else "")]
 	elif t.status == Ticket.Status.FAILED:
 		_badge.text = "Failed   %s XP" % _signed(t.xp_result)
 	else:

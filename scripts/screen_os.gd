@@ -19,6 +19,7 @@ const MarketApp = preload("res://scripts/apps/market_app.gd")
 const XpBar = preload("res://scripts/xp_bar.gd")
 const DesktopIcon = preload("res://scripts/desktop_icon.gd")
 const Tutorial = preload("res://scripts/ui/tutorial.gd")
+const MusicCard = preload("res://scripts/ui/music_card.gd")
 
 ## App id -> name, hotkey and icon look. Order = F1..F5.
 const APPS := [
@@ -45,16 +46,21 @@ var open_apps: Array[String] = []  # Open apps in taskbar order (Settings.taskba
 var _windows := {}  # id -> window Control (frame + app)
 var _app_nodes := {}  # id -> app Control
 var _icons := {}  # id -> DesktopIcon
-var _task_row: HBoxContainer
+var _task_row: Control  # Taskbar buttons, placed by _layout_tasks (so they can slide).
+const TASK_GAP := 4.0
+var _drag_id := ""  # App whose taskbar button is being dragged.
+var _drag_grab := 0.0
+var _taskbar_dirty := false  # Something changed during a drag: rebuild the buttons after it.
 var _task_buttons := {}  # id -> Button
 var _money_label: Label
-var music_btn: Button
+var music_card: PanelContainer  # The music player (only after you own an album).
+var music_hint: Label
+var tray_title: Label
+var now_playing_btn: Button  # Small ♪ next to the tray button while music plays.
 var tray: PanelContainer  # Quick settings popup (music, fullscreen).
 var tray_btn: Button
 var fullscreen_btn: Button
 var _tray_catcher: Control
-var volume_slider: HSlider
-var _music: Node
 var mid_bubble: PanelContainer
 var _mid_label: Label
 var _mid_time := 0.0
@@ -186,29 +192,117 @@ func move_task(id: String, target: String, after := false) -> void:
 	_refresh_taskbar()
 
 
-## A taskbar button that can be dragged left/right to change the order.
+## A taskbar button you can drag left or right. While you drag, the other buttons slide
+## out of the way (like the Windows taskbar); letting go saves the new order.
 class TaskButton extends Button:
 	var app_id := ""
 	var screen: Control
-	var _press_pos = null
+	var dragged := false  # True after a drag, so letting go doesn't also click the button.
+	var _press_x = null
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			_press_pos = event.position if event.pressed else null
-		elif event is InputEventMouseMotion and _press_pos != null:
-			if absf(event.position.x - _press_pos.x) > 8.0:
-				_press_pos = null
-				var preview := Button.new()
-				preview.text = text
-				preview.modulate.a = 0.8
-				preview.add_theme_stylebox_override("normal", get_theme_stylebox("normal"))
-				force_drag({"task_app": app_id}, preview)
+			if event.pressed:
+				_press_x = (get_transform() * event.position).x  # In taskbar-row coordinates.
+				dragged = false
+			else:
+				_press_x = null
+				if screen._drag_id == app_id:
+					screen.end_task_drag()
+		elif event is InputEventMouseMotion and _press_x != null:
+			var x: float = (get_transform() * event.position).x
+			if not dragged and absf(x - _press_x) > 6.0:
+				dragged = true
+				screen.begin_task_drag(app_id, _press_x)
+			if dragged:
+				screen.update_task_drag(x)
 
-	func _can_drop_data(_at: Vector2, data) -> bool:
-		return data is Dictionary and data.has("task_app")
 
-	func _drop_data(at: Vector2, data) -> void:
-		screen.move_task(data["task_app"], app_id, at.x > size.x / 2.0)
+func begin_task_drag(id: String, from_x: float) -> void:
+	var b: Control = _task_buttons.get(id)
+	if b == null:
+		return
+	_drag_id = id
+	b.dragged = true
+	_drag_grab = from_x - b.position.x
+	_task_row.move_child(b, -1)  # Draw the dragged button on top.
+	b.modulate = Color(1, 1, 1, 0.9)
+	b.scale = Vector2(1.04, 1.04)
+	b.pivot_offset = b.size / 2.0
+
+
+func update_task_drag(mouse_x: float) -> void:
+	var b: Control = _task_buttons.get(_drag_id)
+	if b == null:
+		return
+	b.position.x = clampf(mouse_x - _drag_grab, -8.0, maxf(0.0, _task_row.custom_minimum_size.x - b.size.x) + 8.0)
+	# Where would the dragged button go? Count the other buttons whose middle is left of the
+	# mouse (using where they sit now), so a neighbour slides over once you pass its middle.
+	var center := mouse_x
+	var idx := 0
+	for id in open_apps:
+		if id == _drag_id or not _task_buttons.has(id):
+			continue
+		var other: Control = _task_buttons[id]
+		if center > float(other.get_meta("slot_x", other.position.x)) + other.size.x / 2.0:
+			idx += 1
+	if open_apps.find(_drag_id) != idx:
+		open_apps.erase(_drag_id)
+		open_apps.insert(idx, _drag_id)
+		_layout_tasks(true)
+
+
+func end_task_drag() -> void:
+	var b: Control = _task_buttons.get(_drag_id)
+	_drag_id = ""
+	if b != null:
+		b.modulate = Color.WHITE
+		b.scale = Vector2.ONE
+	_save_task_order()
+	_layout_tasks(true)
+	if _taskbar_dirty:
+		_taskbar_dirty = false
+		_refresh_taskbar.call_deferred()
+
+
+## Writes the order of the open apps into Settings.taskbar_order (closed apps keep their places).
+func _save_task_order() -> void:
+	var order: Array[String] = Settings.taskbar_order
+	var slots: Array[int] = []
+	for id in open_apps:
+		slots.append(order.find(id))
+	slots.sort()
+	for i in open_apps.size():
+		order[slots[i]] = open_apps[i]
+	Settings.save_settings()
+
+
+## Puts the taskbar buttons in place. animate = slide there smoothly.
+func _layout_tasks(animate: bool) -> void:
+	if _task_row == null:
+		return
+	var x := 0.0
+	var h := _task_row.size.y
+	for id in open_apps:
+		var b: Control = _task_buttons.get(id)
+		if b == null:
+			continue
+		b.size = Vector2(b.custom_minimum_size.x, h)
+		b.set_meta("slot_x", x)
+		if id != _drag_id:
+			var target := Vector2(x, 0)
+			if b.has_meta("tween"):
+				var old: Tween = b.get_meta("tween")
+				if old.is_valid():
+					old.kill()
+			if animate and is_inside_tree():
+				var tw := b.create_tween()
+				tw.tween_property(b, "position", target, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+				b.set_meta("tween", tw)
+			else:
+				b.position = target
+		x += b.size.x + TASK_GAP
+	_task_row.custom_minimum_size.x = maxf(0.0, x - TASK_GAP)
 
 
 ## Ctrl+Tab style switching between open apps (and the desktop).
@@ -458,8 +552,9 @@ func _build_taskbar() -> void:
 	menu.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
 	menu.pressed.connect(func(): menu_requested.emit())
 	row.add_child(menu)
-	_task_row = HBoxContainer.new()
-	_task_row.add_theme_constant_override("separation", 4)
+	_task_row = Control.new()
+	_task_row.mouse_filter = MOUSE_FILTER_IGNORE
+	_task_row.resized.connect(func(): _layout_tasks(false))
 	row.add_child(_task_row)
 
 	var spacer := Control.new()
@@ -471,10 +566,21 @@ func _build_taskbar() -> void:
 	row.add_child(xp_bar)
 	_money_label = UI.label("", 14, Color("#81c995"))
 	row.add_child(_money_label)
-	# Windows-style tray: a small ^ button that opens quick settings (music, fullscreen).
+	now_playing_btn = Button.new()
+	now_playing_btn.text = "♪"
+	now_playing_btn.tooltip_text = "Music is playing. Click to open the player."
+	now_playing_btn.focus_mode = FOCUS_NONE
+	now_playing_btn.visible = false
+	now_playing_btn.add_theme_font_size_override("font_size", 15)
+	now_playing_btn.add_theme_color_override("font_color", Color("#81c995"))
+	now_playing_btn.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 3))
+	now_playing_btn.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	now_playing_btn.pressed.connect(func(): toggle_tray(not tray.visible))
+	row.add_child(now_playing_btn)
+	# Windows-style tray: a small ^ button that opens quick settings (music player, fullscreen).
 	tray_btn = Button.new()
 	tray_btn.text = "^"
-	tray_btn.tooltip_text = "Quick settings: music and more"
+	tray_btn.tooltip_text = "Show hidden icons: music player and quick settings"
 	tray_btn.focus_mode = FOCUS_NONE
 	tray_btn.custom_minimum_size = Vector2(30, 0)
 	tray_btn.add_theme_font_size_override("font_size", 15)
@@ -502,29 +608,18 @@ func _build_tray() -> void:
 	tray = PanelContainer.new()
 	tray.visible = false
 	tray.add_theme_stylebox_override("panel", UI.box(Color("#2b2d31"), 8, Color("#5f6368"), 1, 12))
-	tray.custom_minimum_size = Vector2(250, 0)
+	tray.custom_minimum_size = Vector2(320, 0)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	tray.add_child(v)
-	v.add_child(UI.label("Quick settings", 14, Color("#e8eaed")))
+	tray_title = UI.label("Quick settings", 14, Color("#e8eaed"))
+	v.add_child(tray_title)
 
-	var mrow := HBoxContainer.new()
-	mrow.add_theme_constant_override("separation", 8)
-	music_btn = _tray_toggle()
-	music_btn.tooltip_text = "Music on/off"
-	music_btn.pressed.connect(func(): if _music: _music.toggle_mute())
-	mrow.add_child(music_btn)
-	volume_slider = HSlider.new()
-	volume_slider.size_flags_horizontal = SIZE_EXPAND_FILL
-	volume_slider.size_flags_vertical = SIZE_SHRINK_CENTER
-	volume_slider.min_value = 0.0
-	volume_slider.max_value = 1.0
-	volume_slider.step = 0.02
-	volume_slider.focus_mode = FOCUS_NONE
-	volume_slider.tooltip_text = "Music volume"
-	volume_slider.value_changed.connect(func(x): if _music: _music.set_volume(x))
-	mrow.add_child(volume_slider)
-	v.add_child(mrow)
+	# Music player: appears here after you buy your first album in the Market.
+	music_card = MusicCard.new()
+	v.add_child(music_card)
+	music_hint = UI.label("♪  Want music? Buy an album in the Market (F5)\n     and the player shows up here.", 12, Color("#9aa0a6"))
+	v.add_child(music_hint)
 
 	fullscreen_btn = _tray_toggle()
 	fullscreen_btn.pressed.connect(func():
@@ -586,7 +681,13 @@ func _refresh_taskbar() -> void:
 	if _task_row == null:
 		return
 	var open := Game.open_ticket_count()
+	_icons["helpdesk"].set_badge(open)
+	_money_label.text = "  " + Game.format_money(Game.money_cents) + "  "
+	if not _drag_id.is_empty():
+		_taskbar_dirty = true  # Don't pull the button out from under the mouse.
+		return
 	for c in _task_row.get_children():
+		_task_row.remove_child(c)
 		c.queue_free()
 	_task_buttons.clear()
 	for id in open_apps:
@@ -594,7 +695,7 @@ func _refresh_taskbar() -> void:
 		var b := TaskButton.new()
 		b.app_id = id
 		b.screen = self
-		b.tooltip_text = info["name"] + "\nClick to show or hide. Drag left or right to change the order."
+		b.tooltip_text = info["name"] + "\nClick to show or hide. Drag left or right to move it."
 		b.clip_text = true
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.text = info["name"]
@@ -606,14 +707,19 @@ func _refresh_taskbar() -> void:
 		b.add_theme_stylebox_override("normal", UI.box(Color("#174ea6") if active else Color("#303134"), 4, info["color"], 0, 3))
 		b.add_theme_stylebox_override("hover", UI.box(Color("#1a5bbf") if active else Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
 		b.add_theme_stylebox_override("pressed", UI.box(Color("#174ea6"), 4, Color.TRANSPARENT, 0, 3))
-		b.pressed.connect(func(): minimize_app(id) if current_app == id else open_app(id))
+		b.pressed.connect(func():
+			if b.dragged:
+				return
+			if current_app == id:
+				minimize_app(id)
+			else:
+				open_app(id))
 		_task_row.add_child(b)
 		# Long names are shortened ("Workspace A…") so the taskbar never pushes the tray off screen.
 		var w: float = b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16
 		b.custom_minimum_size.x = minf(w, 112.0)
 		_task_buttons[id] = b
-	_icons["helpdesk"].set_badge(open)
-	_money_label.text = "  " + Game.format_money(Game.money_cents) + "  "
+	_layout_tasks(false)
 
 
 func _on_xp_changed(_xp: int, delta: int) -> void:
@@ -640,18 +746,20 @@ func _on_ticket_added(t) -> void:
 
 
 func set_music(music: Node) -> void:
-	_music = music
-	volume_slider.set_value_no_signal(music.volume)
 	music.settings_changed.connect(_refresh_music_ui)
+	music.track_changed.connect(_refresh_music_ui)
+	Game.items_changed.connect(_refresh_music_ui)
 	_refresh_music_ui()
 
 
 func _refresh_music_ui() -> void:
-	if _music == null:
-		return
-	volume_slider.set_value_no_signal(_music.volume)
-	music_btn.text = "♪  Music: Off" if _music.muted else "♪  Music: On"
-	music_btn.modulate = Color(1, 1, 1, 0.6) if _music.muted else Color.WHITE
+	var has: bool = Music.has_music()
+	music_card.visible = has
+	music_hint.visible = not has
+	now_playing_btn.visible = Music.is_playing()
+	if tray.visible:
+		tray.reset_size()
+		tray.position = Vector2(size.x - tray.size.x - 8, size.y - TASKBAR_H - tray.size.y - 6)
 
 
 func show_mid_message(text: String) -> void:
@@ -688,6 +796,6 @@ func _on_ticket_changed(t) -> void:
 	match t.status_text():
 		"Solved":
 			if t.stars > 0:
-				toast("Ticket #%d solved  %s  %+d XP" % [t.id, Ticket.stars_text(t.stars), t.xp_result], UI.GREEN)
+				toast("Ticket #%d solved  %s  %+d XP  +%s" % [t.id, Ticket.stars_text(t.stars), t.xp_result, Game.format_money(t.cents_result)], UI.GREEN)
 		"Failed":
 			toast("Ticket #%d failed.  %d XP" % [t.id, t.xp_result], UI.RED)

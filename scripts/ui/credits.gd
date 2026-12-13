@@ -27,7 +27,7 @@ func _ready() -> void:
 		"[b]IT Helpdesk[/b]\nGame idea and design: Rashad\nPrototype built with help from Claude (Anthropic)\n\n"
 		+ "[b]Engine[/b]\nMade with Godot Engine (godotengine.org), MIT license.\n"
 		+ "Copyright (c) 2014-present Godot Engine contributors; (c) 2007-2014 Juan Linietsky, Ariel Manzur.\n\n"
-		+ "[b]Music[/b]\n\"Calm Desk\", generated for this game by tools/make_music.py. CC0 1.0 (public domain).\n\n"
+		+ "[b]Music[/b]\nAlbums \"Slow Hours\", \"Open Office\" and \"Server Room\" (15 songs), original music generated for this game by tools/make_music.py and tools/make_albums.py. CC0 1.0 (public domain).\n\n"
 		+ "[b]Art[/b]\nAll art is drawn in code with simple shapes for this game.\n\n"
 		+ "[b]Names[/b]\nNimbus Corp, its apps, data sources and people are made up. Any resemblance is a coincidence."
 	)

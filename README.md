@@ -12,7 +12,7 @@ The full vision (roles, review flow, multiplayer, XP rules) is in [docs/DESIGN.m
 ## How to play
 
 The game opens on the **main menu**: Continue (your saved XP, money and accessories),
-New game, Settings (music volume and mute, fullscreen, window size, controls), Credits and Quit.
+New game, Settings (music volume and play, fullscreen, window size, controls), Credits and Quit.
 Progress autosaves every 30 seconds and when you leave through the pause menu.
 
 In the game you start on the in-game **desktop**. Click an icon to open an app. Switching apps
@@ -24,10 +24,10 @@ In the game you start on the in-game **desktop**. Click an icon to open an app. 
 | Ctrl+Tab (Ctrl+Shift+Tab) | Next (previous) open app, with a small switcher popup |
 | Esc | Back to the desktop; on the desktop it opens the **pause menu** |
 
-The **^** button at the right of the taskbar opens quick settings (music on/off, volume, fullscreen).
+The **^** button at the right of the taskbar shows hidden icons: the music player (once you own an album) and fullscreen.
 Ticket clocks stop while a help note is on screen.
 You can also click the apps in the taskbar, or the – and × buttons on each window.
-Drag a taskbar button left or right to change the order (Ctrl+Tab follows it, and it is remembered).
+Drag a taskbar button left or right to move it; the other buttons slide aside like on Windows (Ctrl+Tab follows the order, and it is remembered).
 The **II Menu** button in the taskbar also opens the pause menu (Resume, Settings, Save and go to main menu,
 Save and quit). Everything, including ticket timers, stops while paused; the music keeps playing.
 
@@ -68,11 +68,13 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
 | Chart request | under 75 s | under 120 s | customer picks 2 or 3 stars | 3 per star, wrong -6 (x1.25 on direct reply) |
 | Data flow request | under 120 s | under 180 s | customer picks 2 or 3 stars | 4 per star, wrong -8 (x1.25 on direct reply) |
 
-The big XP bar in the taskbar fills up when you earn XP. You also earn **0.5 cent per minute** played.
+The big XP bar in the taskbar fills up when you earn XP. You also earn money: **1 cent per star** on every solved ticket, plus **0.5 cent per minute** played.
 Spend it in the **Market** app on desk accessories (sleeping cat, rubber duck, headphones, poster, wall clock, book shelf). Click an
 accessory on the desk to put it away; place it again from the Market.
 
-**Music:** calm background music plays on a loop. Use **Music** in the taskbar to mute it and the slider for volume.
+**Music:** off at the start. Buy an album in the Market (Slow 15¢, Generic 25¢, Rock 40¢, 5 songs each) and a music
+player appears under **^** in the taskbar: cover, song, progress bar (click to jump), back / play-pause / next, volume,
+and a button per album you own. A green ♪ shows on the taskbar while music plays.
 To add tracks, see [audio/music/LICENSES.md](audio/music/LICENSES.md) (CC0 / public domain only).
 
 **Testing shortcut:** press **F9** to get a new ticket right away.
@@ -90,5 +92,5 @@ To add tracks, see [audio/music/LICENSES.md](audio/music/LICENSES.md) (CC0 / pub
 | `scripts/apps/` | The in-game apps: Helpdesk, Workspace Admin, Charts, Flow Studio and Market |
 | `scripts/accessories/` | Desk accessories (drawn in code) |
 | `audio/music/` | Background music and its licenses |
-| `tools/make_music.py` | Script that generated the music |
+| `tools/make_music.py`, `tools/make_albums.py` | Scripts that generated the music |
 | `tests/smoke_test.tscn` | Automatic check: `godot --headless --path . res://tests/smoke_test.tscn` |

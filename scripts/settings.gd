@@ -1,4 +1,4 @@
-## Player settings (autoload named "Settings"): music, fullscreen, window size, taskbar order.
+## Player settings (autoload named "Settings"): music volume and last song, fullscreen, window size, taskbar order.
 ## Saved to user://settings.cfg and applied at start.
 extends Node
 
@@ -16,6 +16,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_settings()
 	Music.settings_changed.connect(func(): if not _loading: save_settings())
+	Music.track_changed.connect(func(): if not _loading: save_settings())
 
 
 func load_settings() -> void:
@@ -25,8 +26,9 @@ func load_settings() -> void:
 		# Saves from before the quieter default (no "volume_v2" key) start at the new quiet volume.
 		if cfg.has_section_key("audio", "volume_v2"):
 			Music.set_volume(cfg.get_value("audio", "music_volume", Music.DEFAULT_VOLUME))
-		if cfg.get_value("audio", "music_muted", false) != Music.muted:
-			Music.toggle_mute()
+		# Music always starts paused; the player remembers the last album and song.
+		Music.album_id = cfg.get_value("audio", "album", "")
+		Music.track_index = cfg.get_value("audio", "track", 0)
 		fullscreen = cfg.get_value("display", "fullscreen", false)
 		window_size_index = clampi(cfg.get_value("display", "window_size", 0), 0, WINDOW_SIZES.size() - 1)
 		var order: Array = cfg.get_value("game", "taskbar_order", [])
@@ -41,7 +43,8 @@ func load_settings() -> void:
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "music_volume", Music.volume)
-	cfg.set_value("audio", "music_muted", Music.muted)
+	cfg.set_value("audio", "album", Music.album_id)
+	cfg.set_value("audio", "track", Music.track_index)
 	cfg.set_value("audio", "volume_v2", true)
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("display", "window_size", window_size_index)

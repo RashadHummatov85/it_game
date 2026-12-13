@@ -17,6 +17,7 @@ var chart_type := ""  # chart tickets only
 var chart_period := ""  # chart tickets only; "Default" when the customer didn't say
 var flow_scenario := -1  # flow tickets only: index in Company.FLOW_SCENARIOS
 var status := Status.NEW
+var cents_result := 0.0  # Money earned when solved (stars x Game.CENTS_PER_STAR).
 var elapsed := 0.0  # Seconds since the ticket was opened. Hidden from the player until the end.
 var age := 0.0  # Seconds since the ticket arrived.
 var auto_replied := false

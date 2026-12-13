@@ -21,16 +21,56 @@ const MID_NAME := "Farid (Mid)"
 const AUTO_REPLY_LIMIT := 30.0  # Send the auto-reply within this many seconds of a ticket arriving...
 const MISSED_AUTO_REPLY_FACTOR := 0.5  # ...or the XP you earn from that ticket is halved.
 const DIRECT_REPLY_MULTIPLIER := 1.25  # Replying without a Mid review: 1.25x XP won, and 1.25x XP lost if wrong.
-const CENTS_PER_MINUTE := 0.5  # Wallet income for time spent playing.
+const CENTS_PER_MINUTE := 0.5  # Wallet income for time spent playing...
+const CENTS_PER_STAR := 1.0  # ...plus this much for every star on a solved ticket (5 stars = 5 cents).
 
 ## Things you can buy in the Market app. Bought items appear on the desk.
+## Prices are set so the first item takes a few tickets and the whole shop takes about an hour.
 const MARKET_ITEMS := {
-	"cat": {"name": "Sleeping cat", "description": "A tiny cat that naps next to your keyboard.", "price": 0.5},
-	"duck": {"name": "Rubber duck", "description": "Explain the problem to the duck. It always listens.", "price": 1.0},
-	"headphones": {"name": "Headphones", "description": "Big comfy headphones resting on the desk.", "price": 1.5},
-	"poster": {"name": "Nimbus poster", "description": "A framed company poster for the wall.", "price": 2.0},
-	"clock": {"name": "Wall clock", "description": "Shows the real time. Ticks quietly.", "price": 2.5},
-	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 3.5},
+	"cat": {"name": "Sleeping cat", "description": "A tiny cat that naps next to your keyboard.", "price": 5.0},
+	"duck": {"name": "Rubber duck", "description": "Explain the problem to the duck. It always listens.", "price": 10.0},
+	"headphones": {"name": "Headphones", "description": "Big comfy headphones resting on the desk.", "price": 15.0},
+	"poster": {"name": "Nimbus poster", "description": "A framed company poster for the wall.", "price": 20.0},
+	"clock": {"name": "Wall clock", "description": "Shows the real time. Ticks quietly.", "price": 30.0},
+	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 45.0},
+}
+
+## Music albums for the player in the taskbar tray. All tracks are original, made by code
+## for this game (tools/make_music.py, tools/make_albums.py), CC0. See audio/music/LICENSES.md.
+const ALBUMS := {
+	"album_slow": {
+		"name": "Slow Hours", "genre": "Slow", "artist": "Desk Plant Trio", "price": 15.0,
+		"description": "Soft lo-fi beats for calm, focused work.",
+		"tracks": [
+			{"title": "Calm Desk", "file": "res://audio/music/calm_desk.ogg"},
+			{"title": "Rainy Queue", "file": "res://audio/music/slow_rainy_queue.ogg"},
+			{"title": "Coffee Break", "file": "res://audio/music/slow_coffee_break.ogg"},
+			{"title": "Night Shift", "file": "res://audio/music/slow_night_shift.ogg"},
+			{"title": "Server Hum", "file": "res://audio/music/slow_server_hum.ogg"},
+		],
+	},
+	"album_generic": {
+		"name": "Open Office", "genre": "Generic", "artist": "The Auto-Replies", "price": 25.0,
+		"description": "Bright, upbeat office pop. Good for a busy queue.",
+		"tracks": [
+			{"title": "Open Office", "file": "res://audio/music/generic_open_office.ogg"},
+			{"title": "Inbox Zero", "file": "res://audio/music/generic_inbox_zero.ogg"},
+			{"title": "Sync Meeting", "file": "res://audio/music/generic_sync_meeting.ogg"},
+			{"title": "Fresh Login", "file": "res://audio/music/generic_fresh_login.ogg"},
+			{"title": "Cloud Nine", "file": "res://audio/music/generic_cloud_nine.ogg"},
+		],
+	},
+	"album_rock": {
+		"name": "Server Room", "genre": "Rock", "artist": "Kernel Panic", "price": 40.0,
+		"description": "Loud guitars and drums for when the tickets pile up.",
+		"tracks": [
+			{"title": "Server Room", "file": "res://audio/music/rock_server_room.ogg"},
+			{"title": "Reboot", "file": "res://audio/music/rock_reboot.ogg"},
+			{"title": "Critical Ticket", "file": "res://audio/music/rock_critical_ticket.ogg"},
+			{"title": "Overtime", "file": "res://audio/music/rock_overtime.ogg"},
+			{"title": "Firewall", "file": "res://audio/music/rock_firewall.ogg"},
+		],
+	},
 }
 
 ## Scoring per ticket type. The solve clock starts when you open the ticket.
@@ -357,8 +397,10 @@ func _close_solved(t, mult: float) -> void:
 	if t.auto_reply_missed:
 		mult *= MISSED_AUTO_REPLY_FACTOR
 	t.xp_result = roundi(t.stars * rules["xp_per_star"] * mult)
+	t.cents_result = t.stars * CENTS_PER_STAR
 	t.add_message(t.requester(), "Works perfectly, thanks! My rating: %s" % Ticket.stars_text(t.stars))
 	_add_xp(t.xp_result)
+	add_money(t.cents_result)
 
 
 # ---------------------------------------------------------------- accounts
@@ -427,16 +469,25 @@ func add_money(cents: float) -> void:
 	money_changed.emit(money_cents)
 
 
-## Buys a market item. Returns "" on success, or an error message.
+## Price of a Market item or album.
+func price_of(item_id: String) -> float:
+	if MARKET_ITEMS.has(item_id):
+		return MARKET_ITEMS[item_id]["price"]
+	return ALBUMS[item_id]["price"]
+
+
+## Buys a desk item or a music album. Returns "" on success, or an error message.
 func buy_item(item_id: String) -> String:
 	if owned_items.has(item_id):
 		return "You already own this."
-	var price: float = MARKET_ITEMS[item_id]["price"]
+	var price := price_of(item_id)
 	if money_cents + 0.0001 < price:
-		return "Not enough money. You earn %s every minute you play." % format_money(CENTS_PER_MINUTE)
+		return "Not enough money yet: you need %s more. Solve tickets to earn %s per star." % [
+			format_money(price - money_cents), format_money(CENTS_PER_STAR)]
 	money_cents -= price
 	owned_items.append(item_id)
-	placed_items.append(item_id)
+	if MARKET_ITEMS.has(item_id):
+		placed_items.append(item_id)  # Albums go to the music player, not the desk.
 	money_changed.emit(money_cents)
 	items_changed.emit()
 	return ""
@@ -541,6 +592,8 @@ func load_progress() -> bool:
 	placed_items.assign(data.get("placed_items", []))
 	play_time = float(data.get("play_time", 0.0))
 	seen_tutorials.assign(data.get("seen_tutorials", []))
+	items_changed.emit()
+	money_changed.emit(money_cents)
 	return true
 
 
@@ -548,6 +601,8 @@ func new_game() -> void:
 	reset()
 	show_rules_on_start = true
 	save_progress()
+	items_changed.emit()
+	money_changed.emit(money_cents)
 
 
 func continue_game() -> bool:
