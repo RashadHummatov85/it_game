@@ -1,4 +1,4 @@
-## Player settings (autoload named "Settings"): music, fullscreen, window size.
+## Player settings (autoload named "Settings"): music, fullscreen, window size, taskbar order.
 ## Saved to user://settings.cfg and applied at start.
 extends Node
 
@@ -7,6 +7,8 @@ const WINDOW_SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 
 
 var fullscreen := false
 var window_size_index := 0
+## Order of the app buttons on the in-game taskbar (the player can drag them around).
+var taskbar_order: Array[String] = ["helpdesk", "admin", "charts", "flows", "market"]
 var _loading := false
 
 
@@ -25,6 +27,11 @@ func load_settings() -> void:
 			Music.toggle_mute()
 		fullscreen = cfg.get_value("display", "fullscreen", false)
 		window_size_index = clampi(cfg.get_value("display", "window_size", 0), 0, WINDOW_SIZES.size() - 1)
+		var order: Array = cfg.get_value("game", "taskbar_order", [])
+		for id in taskbar_order:
+			if not order.has(id):
+				order.append(id)
+		taskbar_order.assign(order.filter(func(id): return taskbar_order.has(id)))
 	_loading = false
 	apply_display()
 
@@ -35,6 +42,7 @@ func save_settings() -> void:
 	cfg.set_value("audio", "music_muted", Music.muted)
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("display", "window_size", window_size_index)
+	cfg.set_value("game", "taskbar_order", Array(taskbar_order))
 	cfg.save(PATH)
 
 

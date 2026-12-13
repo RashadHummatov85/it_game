@@ -88,6 +88,12 @@ func _ready() -> void:
 	_check(said.size() == 1, "Mid said something")
 	_check(screen.mid_bubble.visible, "Mid bubble shown")
 	var charts_app = screen.charts
+	hd._selected = t5
+	hd._show_detail()
+	_check(hd.copy_row.visible and hd.copy_values(t5)[0][1] == t5.full_tag(), "chart ticket has a Copy button for source/TAG")
+	var acc_t = Game.spawn_ticket("account")
+	_check(hd.copy_values(acc_t).size() == 3 and hd.copy_values(acc_t)[2][1] == acc_t.expected_email().split("@")[0], "account ticket copies names and username")
+	Game.tickets.erase(acc_t)
 	charts_app.tag_edit.text = t5.chart_tag
 	charts_app.build_btn.pressed.emit()
 	_check(Game.charts.is_empty(), "tag without source is rejected")
@@ -182,68 +188,75 @@ func _ready() -> void:
 	ctab.ctrl_pressed = true
 	ctab.pressed = true
 	screen._input(ctab)
+	_check(screen.current_app == "charts", "Ctrl+Tab goes to the next app in taskbar order")
+	screen._input(ctab)
 	_check(screen.current_app == "", "Ctrl+Tab cycles (to desktop after the last open app)")
 	screen._input(ctab)
-	_check(screen.current_app == "charts", "Ctrl+Tab cycles to the first open app")
+	_check(screen.current_app == "helpdesk", "Ctrl+Tab cycles to the first open app")
+	# Taskbar buttons can be reordered (dragging calls move_task).
+	var saved_order: Array[String] = Settings.taskbar_order.duplicate()
+	_check(Array(screen.open_apps) == ["helpdesk", "charts"], "taskbar starts in the usual order: %s" % [screen.open_apps])
+	screen.move_task("charts", "helpdesk")
+	_check(Array(screen.open_apps) == ["charts", "helpdesk"], "taskbar button moved left: %s" % [screen.open_apps])
+	_check(screen._task_row.get_child_count() >= 2 and screen._task_row.get_child(screen._task_row.get_child_count() - 2).text.begins_with("Charts"), "taskbar shows the new order")
+	screen.open_app("market")
+	screen.move_task("market", "charts", true)
+	_check(Array(screen.open_apps) == ["charts", "market", "helpdesk"], "drop after another button: %s" % [screen.open_apps])
+	var tb = screen._task_buttons["helpdesk"]
+	_check(tb._can_drop_data(Vector2.ZERO, {"task_app": "charts"}), "taskbar button accepts a dragged button")
+	tb._drop_data(Vector2(tb.size.x, 0), {"task_app": "charts"})
+	_check(Array(screen.open_apps) == ["market", "helpdesk", "charts"], "drag and drop reorders: %s" % [screen.open_apps])
+	Settings.taskbar_order.assign(saved_order)
+	Settings.save_settings()
+	screen.close_app("market")
 	screen.close_app("charts")
 	_check(not screen.open_apps.has("charts") and screen.desktop.visible, "closing an app")
 
-	# 10. Flow tickets: every scenario can be solved, and a wrong flow is caught.
+	# 10. Flow tickets: 3 steps. Every scenario can be solved, and wrong steps are caught.
 	var flow_app = screen.flows
 	for i in Company.FLOW_SCENARIOS.size():
+		var sc: Dictionary = Company.FLOW_SCENARIOS[i]
 		var ft = Game.spawn_ticket("flow")
 		ft.flow_scenario = i
 		Game.mark_opened(ft)
-		flow_app.canvas.clear_all()
-		var made := {}
-		for chain in Company.FLOW_SCENARIOS[i]["chains"]:
-			var prev = null
-			for step in chain:
-				var key: String = step[0] + "|" + step[1]
-				if not made.has(key):
-					made[key] = flow_app.add_block_at_free_spot(step[0])
-					flow_app.canvas.set_label(made[key], step[1])
-					_check(step[1] == "" or Company.flow_label_options(step[0]).has(step[1]), "scenario name %s is in the pick list" % step[1])
-				if prev != null:
-					flow_app.canvas.connect_blocks(prev, made[key])
-				prev = made[key]
+		Game.flows.clear()
+		flow_app.clear_all()
+		_check(Company.CLIENTS.has(sc["client"]) and Company.DEPARTMENTS.has(sc["department"]), "scenario %d names are in the lists" % i)
+		for slot in Company.FLOW_SLOTS:
+			_check(Company.FLOW_BLOCKS[sc[slot]]["slot"] == slot, "scenario %d block %s fits its step" % [i, slot])
+			flow_app.pick_block(sc[slot])
+		flow_app.set_client(sc["client"])
 		if i == 0:
-			Game.flows.clear()
-			var wrong_edges: Array = flow_app.canvas.edges.slice(0, 1)
-			Game.deploy_flow(flow_app.canvas.nodes, wrong_edges)
-			_check(Game.check_ticket(ft).size() == 1, "half-connected flow is wrong")
-		flow_app.deploy_btn.pressed.emit()
-		_check(Game.check_ticket(ft).is_empty(), "flow scenario %d solvable: %s" % [i, Game.check_ticket(ft)])
+			flow_app.deploy_btn.pressed.emit()
+			_check(Game.flows.is_empty(), "no department: not deployed")
+		flow_app.set_department(sc["department"])
 		if i == 1:
-			# An extra block the customer didn't ask for makes it wrong.
-			var extra_block = flow_app.add_block_at_free_spot("validate")
-			flow_app.canvas.connect_blocks(made.values()[1], extra_block)
-			Game.flows.clear()
+			flow_app.pick_block("filter")
 			flow_app.deploy_btn.pressed.emit()
 			var probs: Array = Game.check_ticket(ft)
-			_check(probs.size() == 1 and probs[0].contains("didn't ask for"), "extra block is wrong: %s" % [probs])
-			flow_app.canvas.remove_block(extra_block)
-	_check(Company.FLOW_BLOCKS.size() >= 15, "at least 15 flow blocks")
-	# Selecting a wire and deleting it.
-	flow_app.canvas.clear_all()
-	var w1 = flow_app.add_block_at_free_spot("csv")
-	var w2 = flow_app.add_block_at_free_spot("filter")
-	_check(flow_app.canvas.edges.size() == 1, "new block auto-connects to the selected one")
-	flow_app.canvas.select_edge(flow_app.canvas.edges[0])
-	flow_app.canvas.delete_selected()
-	_check(flow_app.canvas.edges.is_empty() and flow_app.canvas.nodes.size() == 2, "a wrong connection can be deleted")
-	flow_app.canvas.select(w1)
-	flow_app.label_option.select(2)
-	flow_app.label_option.item_selected.emit(2)
-	_check(w1["label"] == Company.CLIENTS[1], "client picked from the list")
-	flow_app.canvas.select(null)
-	_check(Game.deploy_flow([], []) != "", "empty flow rejected")
-	flow_app.canvas.clear_all()
-	var lone = flow_app.add_block_at_free_spot("database")
-	var lake = flow_app.add_block_at_free_spot("datalake")
-	_check(not flow_app.canvas.connect_blocks(lake, lone), "can't connect out of a destination")
-	flow_app.canvas.connect_blocks(lone, lake)
-	_check(Game.deploy_flow(flow_app.canvas.nodes, flow_app.canvas.edges) != "", "unnamed source rejected")
+			_check(probs.size() == 1 and probs[0].begins_with("Step 2"), "wrong step 2 is caught: %s" % [probs])
+			flow_app.set_client("WareHub" if sc["client"] != "WareHub" else "AdSync")
+			Game.flows.clear()
+			flow_app.deploy_btn.pressed.emit()
+			_check(Game.check_ticket(ft).size() == 2, "wrong client and step 2 both caught")
+			flow_app.set_client(sc["client"])
+			flow_app.pick_block(sc["action"])
+		flow_app.deploy_btn.pressed.emit()
+		_check(Game.check_ticket(ft).is_empty(), "flow scenario %d solvable: %s" % [i, Game.check_ticket(ft)])
+		_check(ft.conversation[0]["text"].contains("1. Get data from:") and ft.conversation[0]["text"].contains("3. Send to:"), "ticket lists the 3 steps")
+	_check(Company.FLOW_BLOCKS.size() == 14, "14 simple flow blocks")
+	flow_app.clear_all()
+	_check(flow_app.chosen["source"] == "" and flow_app.client_option.selected == 0, "Clear empties the steps")
+	_check(Game.deploy_flow("", "", "", "", "") != "", "empty flow rejected")
+	flow_app.pick_block("csv")
+	flow_app.pick_block("sensor")
+	_check(flow_app.chosen["source"] == "sensor", "clicking another block replaces the step")
+	_check(flow_app._slot_card["source"]._can_drop_data(Vector2.ZERO, {"flow_block": "api"}), "a source block can be dropped on step 1")
+	_check(not flow_app._slot_card["dest"]._can_drop_data(Vector2.ZERO, {"flow_block": "api"}), "a source block can't go to step 3")
+	flow_app._slot_card["source"]._drop_data(Vector2.ZERO, {"flow_block": "api"})
+	_check(flow_app.chosen["source"] == "api", "dropping a block fills the step")
+	flow_app.clear_slot("source")
+	_check(flow_app.chosen["source"] == "", "× empties one step")
 
 	# 11. Pause menu stops the game; save and load keep progress.
 	Game.running = true

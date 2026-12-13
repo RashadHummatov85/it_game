@@ -22,6 +22,7 @@ var _hint: Label
 var open_tool_btn: Button
 var mid_btn: Button
 var reply_btn: Button
+var copy_row: HBoxContainer  # "Copy" buttons for names / tags, to paste into the other apps.
 var rules_box: Control
 var _selected = null
 
@@ -106,7 +107,13 @@ func _ready() -> void:
 	_conversation.scroll_following = true
 	_conversation.add_theme_font_size_override("normal_font_size", 14)
 	_conversation.add_theme_font_size_override("bold_font_size", 14)
+	_conversation.selection_enabled = true  # Select text with the mouse and press Ctrl+C.
+	_conversation.context_menu_enabled = true
 	_detail.add_child(_conversation)
+
+	copy_row = HBoxContainer.new()
+	copy_row.add_theme_constant_override("separation", 6)
+	_detail.add_child(copy_row)
 
 	_hint = UI.label("", 12, UI.TEXT_MUTED)
 	_detail.add_child(_hint)
@@ -310,6 +317,7 @@ func _show_detail() -> void:
 	reply_btn.visible = working
 	open_tool_btn.text = {"chart": "Open Charts", "flow": "Open Flow Studio"}.get(t.kind, "Open Workspace Admin")
 	_hint.visible = t.is_open()
+	_build_copy_row(t)
 	if t.auto_reply_missed and t.is_open():
 		_hint.text = "No auto-reply in time: XP from this ticket is halved."
 	elif t.kind == "chart":
@@ -326,6 +334,41 @@ func _show_detail() -> void:
 	else:
 		_badge.text = ""
 	_badge.add_theme_color_override("font_color", _status_color(t))
+
+
+## Copy buttons for the details the player has to type in another app (paste with Ctrl+V).
+func copy_values(t) -> Array:
+	match t.kind:
+		"account":
+			return [["first name", t.first_name], ["last name", t.last_name],
+				["username", ("%s.%s" % [t.first_name, t.last_name]).to_lower()]]
+		"chart":
+			return [["source/TAG", t.full_tag()]]
+	return []
+
+
+func _build_copy_row(t) -> void:
+	for c in copy_row.get_children():
+		c.queue_free()
+	var values := copy_values(t) if t.is_open() else []
+	copy_row.visible = not values.is_empty()
+	if values.is_empty():
+		return
+	copy_row.add_child(UI.label("Copy:", 12, UI.TEXT_MUTED))
+	for pair in values:
+		var b := UI.button("⧉ " + pair[1], true)
+		b.add_theme_font_size_override("font_size", 12)
+		b.tooltip_text = "Copy the %s, then paste it with Ctrl+V" % pair[0]
+		b.focus_mode = FOCUS_NONE
+		var value: String = pair[1]
+		b.pressed.connect(func():
+			DisplayServer.clipboard_set(value)
+			b.text = "✓ Copied"
+			get_tree().create_timer(1.2).timeout.connect(func():
+				if is_instance_valid(b):
+					b.text = "⧉ " + value))
+		copy_row.add_child(b)
+	copy_row.add_child(UI.label("then paste with Ctrl+V", 12, UI.TEXT_MUTED))
 
 
 func _signed(n: int) -> String:

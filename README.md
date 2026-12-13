@@ -5,6 +5,7 @@ You start as a junior helpdesk agent and solve customer tickets on the computer 
 
 ![Desktop](docs/screenshots/desktop.png)
 ![Flow Studio](docs/screenshots/flow.png)
+![Copy buttons](docs/screenshots/copy.png)
 
 The full vision (roles, review flow, multiplayer, XP rules) is in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -24,6 +25,7 @@ In the game you start on the in-game **desktop**. Click an icon to open an app. 
 | Esc | Back to the desktop; on the desktop it opens the **pause menu** |
 
 You can also click the apps in the taskbar, or the – and × buttons on each window.
+Drag a taskbar button left or right to change the order (Ctrl+Tab follows it, and it is remembered).
 The **II Menu** button in the taskbar also opens the pause menu (Resume, Settings, Save and go to main menu,
 Save and quit). Everything, including ticket timers, stops while paused; the music keeps playing.
 
@@ -44,12 +46,13 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
      (customer says "Source: petrolink, Data tag: HBO14OIL_IMPORT", you type `petrolink/HBO14OIL_IMPORT`).
      Pick the chart type (10 kinds) and the period (8 periods, or **Default** when the customer
      didn't mention one), then press **Build chart**.
-   - **Data flow request**: open **Flow Studio**. Drag blocks onto the canvas (or click them): blue
-     "Get data from" blocks, a purple Timer, orange "Do something" blocks and green "Send to" blocks.
-     If a block is selected, the next one you add is connected after it automatically. You can also drag
-     from a block's right dot to the next block. Click a blue or green block and pick the client company
-     or department from the list, then press **Deploy flow**. The flow must be exactly what the customer
-     asked: no extra blocks. Wrong connection? Click the wire, then its red ×, or press Delete.
+   - **Data flow request**: the ticket lists 3 steps. Open **Flow Studio** and click (or drag) one
+     block for each step: **1. Get data from** (blue, then pick the client), **2. Do something** (orange),
+     **3. Send to** (green, then pick the department). Press **Deploy flow**. It must match the ticket.
+     Clicking another block replaces the one in that step; × empties a step.
+   - **Copy buttons**: account and chart tickets have Copy buttons under the message (first name, last name,
+     username, or `source/TAG`). Click one, then paste with **Ctrl+V** in the other app. You can also select
+     text in the message and press Ctrl+C.
 4. Back in Helpdesk, either:
    - **Ask Mid to review** (safe): Farid checks it (his message pops up at the top of the monitor for
      5 seconds). If it's right, he sends it and you get the normal star XP. If not, fix it and try again.

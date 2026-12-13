@@ -41,7 +41,7 @@ var xp_bar: Control
 var desktop: Control
 var current_app := ""  # "" = desktop
 var tutorial: Control
-var open_apps: Array[String] = []  # In the order they were opened (taskbar order).
+var open_apps: Array[String] = []  # Open apps in taskbar order (Settings.taskbar_order, drag to change).
 var _windows := {}  # id -> window Control (frame + app)
 var _app_nodes := {}  # id -> app Control
 var _icons := {}  # id -> DesktopIcon
@@ -133,6 +133,7 @@ func open_app(id: String) -> void:
 		return
 	if not open_apps.has(id):
 		open_apps.append(id)
+		_sort_open_apps()
 	current_app = id
 	for k in _windows:
 		_windows[k].visible = k == id
@@ -159,6 +160,48 @@ func close_app(id: String) -> void:
 		show_desktop()
 	else:
 		_refresh_taskbar()
+
+
+func _sort_open_apps() -> void:
+	open_apps.sort_custom(func(a, b): return Settings.taskbar_order.find(a) < Settings.taskbar_order.find(b))
+
+
+## Moves a taskbar button: puts app `id` just before (or after) app `target`. Saved in settings.
+func move_task(id: String, target: String, after := false) -> void:
+	if id == target:
+		return
+	var order: Array[String] = Settings.taskbar_order
+	order.erase(id)
+	var i := order.find(target)
+	order.insert(i + 1 if after else i, id)
+	Settings.save_settings()
+	_sort_open_apps()
+	_refresh_taskbar()
+
+
+## A taskbar button that can be dragged left/right to change the order.
+class TaskButton extends Button:
+	var app_id := ""
+	var screen: Control
+	var _press_pos = null
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			_press_pos = event.position if event.pressed else null
+		elif event is InputEventMouseMotion and _press_pos != null:
+			if absf(event.position.x - _press_pos.x) > 8.0:
+				_press_pos = null
+				var preview := Button.new()
+				preview.text = text
+				preview.modulate.a = 0.8
+				preview.add_theme_stylebox_override("normal", get_theme_stylebox("normal"))
+				force_drag({"task_app": app_id}, preview)
+
+	func _can_drop_data(_at: Vector2, data) -> bool:
+		return data is Dictionary and data.has("task_app")
+
+	func _drop_data(at: Vector2, data) -> void:
+		screen.move_task(data["task_app"], app_id, at.x > size.x / 2.0)
 
 
 ## Ctrl+Tab style switching between open apps (and the desktop).
@@ -318,13 +361,11 @@ func help_steps(kind: String) -> Array:
 		"flow":
 			middle = [
 				{"text": "Data flow requests are solved in [b]Flow Studio[/b] (F4).", "target": func(): return hd.open_tool_btn, "app": "helpdesk"},
-				{"text": "Drag blocks from here onto the canvas, or just click them. If a block is selected, the next one is added after it and [b]connected automatically[/b].",
+				{"text": "The ticket lists [b]3 steps[/b]. Click the blocks here to put them in the steps (blue = from, orange = do, green = to).",
 					"target": func(): return flows.palette, "app": "flows"},
-				{"text": "To connect by hand, drag from a block's [b]right dot[/b] to the next block. Wrong wire? Click it, then its red [b]×[/b].",
-					"target": func(): return flows.canvas, "app": "flows"},
-				{"text": "Click a blue [b]Get data from[/b] block or a green [b]Send to[/b] block and pick the client or department from this list.",
-					"target": func(): return flows.label_option, "app": "flows"},
-				{"text": "The flow must be exactly what the customer asked. Then press [b]Deploy flow[/b].", "target": func(): return flows.deploy_btn, "app": "flows"},
+				{"text": "Pick the [b]client[/b] in step 1 and the [b]department[/b] in step 3.",
+					"target": func(): return flows.recipe, "app": "flows"},
+				{"text": "Check it matches the ticket, then press [b]Deploy flow[/b].", "target": func(): return flows.deploy_btn, "app": "flows"},
 			]
 	return first + middle + last
 
@@ -463,7 +504,10 @@ func _refresh_taskbar() -> void:
 	_task_buttons.clear()
 	for id in open_apps:
 		var info := _app_info(id)
-		var b := Button.new()
+		var b := TaskButton.new()
+		b.app_id = id
+		b.screen = self
+		b.tooltip_text = "Click to show or hide. Drag left or right to change the order."
 		b.text = info["name"]
 		if id == "helpdesk" and open > 0:
 			b.text += " (%d)" % open

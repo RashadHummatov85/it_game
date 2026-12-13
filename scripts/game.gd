@@ -55,7 +55,7 @@ var xp := 0
 var tickets: Array = []  # Array of Ticket, oldest first.
 var accounts: Array[Dictionary] = []
 var charts: Array[Dictionary] = []  # {"source", "tag", "type", "period"}
-var flows: Array[Dictionary] = []  # Deployed flows: {"nodes": [{id, type, label}], "edges": [[from, to]]}
+var flows: Array[Dictionary] = []  # Deployed flows: {source, client, action, dest, department}
 var money_cents := 0.0
 var owned_items: Array[String] = []
 var placed_items: Array[String] = []  # Owned items currently on the desk.
@@ -110,7 +110,9 @@ func spawn_ticket(kind := ""):
 		t.flow_scenario = randi() % Company.FLOW_SCENARIOS.size()
 		var sc: Dictionary = Company.FLOW_SCENARIOS[t.flow_scenario]
 		t.department = sc["department"]
-		t.add_message(t.requester(), "Hi IT team,\n\nI'm %s from %s. %s\n\nPlease build and deploy it in Flow Studio. Thanks!" % [t.requester(), t.department, sc["text"]])
+		t.add_message(t.requester(), (
+			"Hi IT team,\n\nI'm %s from %s. %s Could you set this up in Flow Studio?\n\n    %s\n\nThanks!"
+		) % [t.requester(), t.department, sc["why"], "\n    ".join(Company.flow_recipe_lines(sc))])
 	elif kind == "chart":
 		var st := Company.random_source_tag()
 		t.chart_source = st[0]
@@ -213,108 +215,48 @@ func _check_chart(t) -> Array[String]:
 	return problems
 
 
-## A flow must match exactly what the customer asked: the same blocks (with the same names),
-## connected the same way. Extra blocks or connections make it wrong.
+## A flow must match exactly what the customer asked: the right block in each of the 3 steps,
+## the right client in step 1 and the right department in step 3.
 func _check_flow(t) -> Array[String]:
 	var problems: Array[String] = []
-	var chains: Array = Company.FLOW_SCENARIOS[t.flow_scenario]["chains"]
 	if flows.is_empty():
 		problems.append("I don't see any deployed flow. Did you press Deploy?")
 		return problems
+	var sc: Dictionary = Company.FLOW_SCENARIOS[t.flow_scenario]
 	for f in flows:
-		if _flow_problems(f, chains).is_empty():
+		if _flow_problems(f, sc).is_empty():
 			return problems
-	return _flow_problems(flows[-1], chains)
+	return _flow_problems(flows[-1], sc)
 
 
-func _flow_key(type: String, label: String) -> String:
-	return type + "|" + label.strip_edges().to_lower()
-
-
-func _flow_problems(f: Dictionary, chains: Array) -> Array[String]:
+func _flow_problems(f: Dictionary, sc: Dictionary) -> Array[String]:
 	var problems: Array[String] = []
-	# Required blocks and connections, from the scenario's chains.
-	var want_nodes := {}
-	var want_edges := {}
-	for chain in chains:
-		for i in chain.size():
-			want_nodes[_flow_key(chain[i][0], chain[i][1])] = chain[i]
-			if i > 0:
-				want_edges[_flow_key(chain[i - 1][0], chain[i - 1][1]) + ">" + _flow_key(chain[i][0], chain[i][1])] = true
-	# What the player deployed.
-	var key_of := {}
-	var have_nodes := {}
-	var extra: Array[String] = []
-	for n in f["nodes"]:
-		var need: String = Company.FLOW_BLOCKS[n["type"]]["label"]
-		var k := _flow_key(n["type"], n["label"] if need != "" else "")
-		key_of[n["id"]] = k
-		if have_nodes.has(k) or not want_nodes.has(k):
-			extra.append(Company.flow_step_text([n["type"], n["label"] if need != "" else ""]))
-		have_nodes[k] = true
-	var have_edges := {}
-	for e in f["edges"]:
-		have_edges[key_of.get(e[0], "?") + ">" + key_of.get(e[1], "?")] = true
-	var missing: Array[String] = []
-	for k in want_nodes:
-		if not have_nodes.has(k):
-			missing.append(Company.flow_step_text(want_nodes[k]))
-	if not missing.is_empty():
-		problems.append("These blocks are missing: %s." % ", ".join(missing))
-	if not extra.is_empty():
-		problems.append("There are blocks I didn't ask for: %s." % ", ".join(extra))
-	if missing.is_empty() and extra.is_empty():
-		var wrong_links := false
-		for k in want_edges:
-			if not have_edges.has(k):
-				wrong_links = true
-		for k in have_edges:
-			if not want_edges.has(k):
-				wrong_links = true
-		if wrong_links:
-			problems.append("The blocks are right, but they are not connected in the order I asked for.")
+	var names := {}
+	for slot in Company.FLOW_SLOTS:
+		names[slot] = Company.FLOW_BLOCKS[sc[slot]]["name"]
+	if f["source"] != sc["source"] or f["client"] != sc["client"]:
+		problems.append("Step 1 is wrong: I need the data from the %s %s." % [sc["client"], names["source"]])
+	if f["action"] != sc["action"]:
+		problems.append("Step 2 is wrong: please use %s." % names["action"])
+	if f["dest"] != sc["dest"] or f["department"] != sc["department"]:
+		problems.append("Step 3 is wrong: it should go to %s for %s." % [names["dest"], sc["department"]])
 	return problems
 
 
-func _flow_has_chain(f: Dictionary, chain: Array) -> bool:
-	for n in f["nodes"]:
-		if _flow_node_matches(n, chain[0]) and _flow_follow(f, n["id"], chain, 1):
-			return true
-	return false
-
-
-func _flow_follow(f: Dictionary, node_id: int, chain: Array, i: int) -> bool:
-	if i >= chain.size():
-		return true
-	for e in f["edges"]:
-		if e[0] != node_id:
-			continue
-		for n in f["nodes"]:
-			if n["id"] == e[1] and _flow_node_matches(n, chain[i]) and _flow_follow(f, n["id"], chain, i + 1):
-				return true
-	return false
-
-
-func _flow_node_matches(n: Dictionary, step: Array) -> bool:
-	if n["type"] != step[0]:
-		return false
-	return step[1] == "" or String(n["label"]).strip_edges().to_lower() == String(step[1]).to_lower()
-
-
-## Saves (deploys) a flow from Flow Studio. Returns "" on success, or an error message.
-func deploy_flow(nodes: Array, edges: Array) -> String:
-	if nodes.is_empty():
-		return "The canvas is empty. Drag blocks from the left onto it."
-	if edges.is_empty():
-		return "Connect the blocks first: drag from a block's right dot to the next block."
-	for n in nodes:
-		var need: String = Company.FLOW_BLOCKS[n["type"]]["label"]
-		if need != "" and String(n["label"]).strip_edges().is_empty():
-			return "Pick a %s for the %s block: click it and choose from the list below." % [need, Company.FLOW_BLOCKS[n["type"]]["name"]]
-	var copy_nodes: Array = []
-	for n in nodes:
-		copy_nodes.append({"id": n["id"], "type": n["type"], "label": String(n["label"]).strip_edges()})
-	flows.append({"nodes": copy_nodes, "edges": edges.duplicate(true)})
+## Saves (deploys) a flow from Flow Studio: one block per step, plus a client and a department.
+## Returns "" on success, or a friendly message about what is still missing.
+func deploy_flow(source: String, client: String, action: String, dest: String, department: String) -> String:
+	if source == "":
+		return "Step 1 is empty: click a blue block (where the data comes from)."
+	if client == "":
+		return "Step 1: pick the client company from the list."
+	if action == "":
+		return "Step 2 is empty: click an orange block (what to do with the data)."
+	if dest == "":
+		return "Step 3 is empty: click a green block (where the data goes)."
+	if department == "":
+		return "Step 3: pick the department from the list."
+	flows.append({"source": source, "client": client, "action": action, "dest": dest, "department": department})
 	return ""
 
 
