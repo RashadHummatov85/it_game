@@ -85,13 +85,15 @@ In **Charts** the player types `petrolink/HBO14OIL_IMPORT`, picks the type and p
   switching to the right app for each step. Shown once per save (New game shows them again). Can be skipped.
 
 ### Ticket type: data flow request
-The customer writes why they need it and lists **3 steps**, e.g.
-"1. Data Source: Medora Clinic / 2. Hide Personal Info / 3. Destination: HR".
+The customer says why they need it and lists the pipeline, e.g.
+"Source: REST API (Tellora Telecom) / Transform 1: Filter Rows / Transform 2: Deduplicate / Output: Email Report (Engineering)".
 The player builds it in **Flow Studio** (original node editor, inspired by tools like Node-RED): drag blocks
 onto a canvas, connect them with wires, pick names from lists, then **Deploy**.
-- Only 5 blocks (round 8, kept small on purpose): **Data Source** (picks a made-up client company),
-  3 actions (**Keep Only Some**, **Change Format**, **Hide Personal Info**) and **Destination** (picks a department).
-- 9 scenarios, each Data Source → action → Destination.
+- 11 blocks in 3 groups (middle ground between the first 18-block version and a too-basic 5-block one):
+  **Sources** Database, REST API, CSV Import (pick a made-up client company);
+  **Transform** Filter Rows, Map Fields, Mask PII, Aggregate, Deduplicate (each block shows what it does);
+  **Outputs** Data Warehouse, Dashboard, Email Report (pick a department).
+- 10 scenarios: most have one transform, some have two in a set order.
 - Adding a block while another is selected connects them automatically. A wrong wire is removed by clicking
   it and then its red ×, or the Delete key.
 - The flow must match exactly what the customer asked (no extra blocks or wires).

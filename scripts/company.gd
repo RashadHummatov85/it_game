@@ -108,61 +108,73 @@ static func random_source_tag() -> Array:
 	return [source, tag]
 
 
-## Blocks for the Flow Studio app (a small node editor), with plain-language names.
-## Only a few blocks, to keep it simple. "label": what the player picks on the block from a list
-## ("client" = which client company the data comes from, "department" = who gets it, "" = nothing).
+## Blocks for the Flow Studio app (a small node editor). A flow goes Source -> Transform(s) -> Output.
+## "label": what the player picks on the block from a list ("client" for sources, "department" for outputs).
+## "sub": the short grey line shown on the block when there is nothing to pick.
 const FLOW_BLOCKS := {
-	"source": {"name": "Data Source", "group": "Get data from", "label": "client", "tip": "Data from one of our client companies"},
-	"filter": {"name": "Keep Only Some", "group": "Do something", "label": "", "tip": "Keep only the rows that matter"},
-	"transform": {"name": "Change Format", "group": "Do something", "label": "", "tip": "Change the data to our format"},
-	"anonymize": {"name": "Hide Personal Info", "group": "Do something", "label": "", "tip": "Remove names and personal details"},
-	"dest": {"name": "Destination", "group": "Send to", "label": "department", "tip": "Send the data to one of our departments"},
+	"database": {"name": "Database", "group": "Sources", "label": "client", "tip": "Read tables from a client's database"},
+	"api": {"name": "REST API", "group": "Sources", "label": "client", "tip": "Pull records from a client's web API"},
+	"csv": {"name": "CSV Import", "group": "Sources", "label": "client", "tip": "Load the spreadsheet file a client uploads"},
+	"filter": {"name": "Filter Rows", "group": "Transform", "label": "", "sub": "keep matching rows", "tip": "Keep only the rows that match a rule (e.g. shipped orders)"},
+	"map": {"name": "Map Fields", "group": "Transform", "label": "", "sub": "convert to our format", "tip": "Rename and convert the client's fields to our format"},
+	"mask": {"name": "Mask PII", "group": "Transform", "label": "", "sub": "hide personal data", "tip": "Hide personal data: names, phones, emails"},
+	"aggregate": {"name": "Aggregate", "group": "Transform", "label": "", "sub": "totals per group", "tip": "Build totals and averages, e.g. sales per day"},
+	"dedupe": {"name": "Deduplicate", "group": "Transform", "label": "", "sub": "drop duplicates", "tip": "Remove rows that appear twice"},
+	"warehouse": {"name": "Data Warehouse", "group": "Outputs", "label": "department", "tip": "Store the result for a department"},
+	"dashboard": {"name": "Dashboard", "group": "Outputs", "label": "department", "tip": "Show the result on a department's live dashboard"},
+	"email": {"name": "Email Report", "group": "Outputs", "label": "department", "tip": "Send the result to a department as a daily report"},
 }
 
 const FLOW_GROUP_COLORS := {
-	"Get data from": Color("#1a73e8"),
-	"Do something": Color("#e37400"),
-	"Send to": Color("#188038"),
+	"Sources": Color("#1a73e8"),
+	"Transform": Color("#e37400"),
+	"Outputs": Color("#188038"),
 }
 
 ## Our client companies (all made up). Picked from a list on the Data Source block.
 const CLIENTS := ["Petrolink", "Caspian Retail", "BlueRiver Bank", "WareHub", "AdSync", "Medora Clinic", "Tellora Telecom", "Nimbus CRM"]
 
-## Flow ticket scenarios: Data Source (client) -> action -> Destination (department).
+## Flow ticket scenarios: a source (with client), one or two transforms in order, an output (with department).
 const FLOW_SCENARIOS := [
-	{"title": "WareHub orders for Support", "department": "Support", "client": "WareHub", "action": "filter",
-		"why": "Support only wants the shipped orders."},
-	{"title": "Medora Clinic data for HR", "department": "HR", "client": "Medora Clinic", "action": "anonymize",
-		"why": "Patient names must never be stored."},
-	{"title": "Tellora sensor data", "department": "Engineering", "client": "Tellora Telecom", "action": "filter",
-		"why": "Engineering only needs the too-hot readings."},
-	{"title": "Caspian Retail sales data", "department": "Sales", "client": "Caspian Retail", "action": "transform",
-		"why": "Their data is in a different format than ours."},
-	{"title": "Petrolink data for Finance", "department": "Finance", "client": "Petrolink", "action": "transform",
-		"why": "Finance can't read Petrolink's format."},
-	{"title": "BlueRiver Bank customers", "department": "Marketing", "client": "BlueRiver Bank", "action": "anonymize",
-		"why": "We may not see the bank's customer names."},
-	{"title": "AdSync ad numbers", "department": "Marketing", "client": "AdSync", "action": "filter",
-		"why": "Marketing only wants this month's ads."},
-	{"title": "Nimbus CRM leads", "department": "Sales", "client": "Nimbus CRM", "action": "transform",
-		"why": "Sales needs the leads in our format."},
-	{"title": "Medora Clinic bills", "department": "Finance", "client": "Medora Clinic", "action": "anonymize",
-		"why": "Finance needs the bills without patient names."},
+	{"title": "WareHub shipped orders", "department": "Support", "client": "WareHub", "source": "csv",
+		"transforms": ["filter"], "output": "dashboard", "why": "Support wants to see only the shipped orders, live."},
+	{"title": "Medora Clinic patient visits", "department": "HR", "client": "Medora Clinic", "source": "database",
+		"transforms": ["mask"], "output": "warehouse", "why": "We store visit data for HR, but patient names must never be stored."},
+	{"title": "Caspian Retail sales feed", "department": "Sales", "client": "Caspian Retail", "source": "api",
+		"transforms": ["map"], "output": "warehouse", "why": "Their API uses different field names than our systems."},
+	{"title": "AdSync daily ad report", "department": "Marketing", "client": "AdSync", "source": "csv",
+		"transforms": ["aggregate"], "output": "email", "why": "Marketing wants the ad spend totals per day in their inbox."},
+	{"title": "Nimbus CRM leads cleanup", "department": "Sales", "client": "Nimbus CRM", "source": "api",
+		"transforms": ["dedupe"], "output": "dashboard", "why": "The same lead shows up several times on the Sales screen."},
+	{"title": "Petrolink import volumes", "department": "Finance", "client": "Petrolink", "source": "database",
+		"transforms": ["aggregate"], "output": "dashboard", "why": "Finance needs the monthly import totals."},
+	{"title": "BlueRiver Bank customer data", "department": "Marketing", "client": "BlueRiver Bank", "source": "database",
+		"transforms": ["mask", "map"], "output": "warehouse", "why": "Hide the customer details first, then convert it to our format."},
+	{"title": "Tellora network alarms", "department": "Engineering", "client": "Tellora Telecom", "source": "api",
+		"transforms": ["filter", "dedupe"], "output": "email", "why": "Only critical alarms, and each alarm once, please."},
+	{"title": "WareHub stock report", "department": "Finance", "client": "WareHub", "source": "csv",
+		"transforms": ["dedupe", "aggregate"], "output": "email", "why": "The file has duplicate rows; we need clean totals per warehouse."},
+	{"title": "Caspian Retail returns", "department": "Support", "client": "Caspian Retail", "source": "database",
+		"transforms": ["filter", "mask"], "output": "dashboard", "why": "Show only returned orders, without customer names."},
 ]
 
 
 ## The blocks a scenario needs, in order: [block id, client/department ("" = none)].
 static func flow_chain(sc: Dictionary) -> Array:
-	return [["source", sc["client"]], [sc["action"], ""], ["dest", sc["department"]]]
+	var chain: Array = [[sc["source"], sc["client"]]]
+	for tr in sc["transforms"]:
+		chain.append([tr, ""])
+	chain.append([sc["output"], sc["department"]])
+	return chain
 
 
-## The three lines a customer writes in the ticket.
+## The lines a customer writes in the ticket, e.g. "Source: Medora Clinic Database".
 static func flow_recipe_lines(sc: Dictionary) -> Array:
-	return [
-		"1. Data Source: %s" % sc["client"],
-		"2. %s" % FLOW_BLOCKS[sc["action"]]["name"],
-		"3. Destination: %s" % sc["department"],
-	]
+	var lines: Array = ["Source: %s (%s)" % [FLOW_BLOCKS[sc["source"]]["name"], sc["client"]]]
+	for i in sc["transforms"].size():
+		lines.append("%s: %s" % ["Transform" if sc["transforms"].size() == 1 else "Transform %d" % (i + 1), FLOW_BLOCKS[sc["transforms"][i]]["name"]])
+	lines.append("Output: %s (%s)" % [FLOW_BLOCKS[sc["output"]]["name"], sc["department"]])
+	return lines
 
 
 static func flow_label_options(block_type: String) -> Array:

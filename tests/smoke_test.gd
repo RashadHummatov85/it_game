@@ -220,7 +220,7 @@ func _ready() -> void:
 		var ft = Game.spawn_ticket("flow")
 		ft.flow_scenario = i
 		Game.mark_opened(ft)
-		ft_text_ok = ft_text_ok and ft.conversation[0]["text"].contains("1. Data Source:")
+		ft_text_ok = ft_text_ok and ft.conversation[0]["text"].contains("Source: ")
 		flow_app.canvas.clear_all()
 		var made := {}
 		for chain in [Company.flow_chain(Company.FLOW_SCENARIOS[i])]:
@@ -243,18 +243,19 @@ func _ready() -> void:
 		_check(Game.check_ticket(ft).is_empty(), "flow scenario %d solvable: %s" % [i, Game.check_ticket(ft)])
 		if i == 1:
 			# An extra block the customer didn't ask for makes it wrong.
-			var extra_block = flow_app.add_block_at_free_spot("filter" if Company.FLOW_SCENARIOS[i]["action"] != "filter" else "transform")
+			var extra_block = flow_app.add_block_at_free_spot("aggregate" if not Company.FLOW_SCENARIOS[i]["transforms"].has("aggregate") else "map")
 			flow_app.canvas.connect_blocks(made.values()[1], extra_block)
 			Game.flows.clear()
 			flow_app.deploy_btn.pressed.emit()
 			var probs: Array = Game.check_ticket(ft)
 			_check(probs.size() == 1 and probs[0].contains("didn't ask for"), "extra block is wrong: %s" % [probs])
 			flow_app.canvas.remove_block(extra_block)
-	_check(Company.FLOW_BLOCKS.size() == 5, "only 5 simple flow blocks")
+	_check(Company.FLOW_BLOCKS.size() == 11, "11 flow blocks")
+	_check(Company.FLOW_SCENARIOS.any(func(sc): return sc["transforms"].size() == 2), "some flows need two transforms")
 	_check(ft_text_ok, "flow tickets list the 3 steps")
 	# Selecting a wire and deleting it.
 	flow_app.canvas.clear_all()
-	var w1 = flow_app.add_block_at_free_spot("source")
+	var w1 = flow_app.add_block_at_free_spot("database")
 	var w2 = flow_app.add_block_at_free_spot("filter")
 	_check(flow_app.canvas.edges.size() == 1, "new block auto-connects to the selected one")
 	flow_app.canvas.select_edge(flow_app.canvas.edges[0])
@@ -267,8 +268,8 @@ func _ready() -> void:
 	flow_app.canvas.select(null)
 	_check(Game.deploy_flow([], []) != "", "empty flow rejected")
 	flow_app.canvas.clear_all()
-	var lone = flow_app.add_block_at_free_spot("source")
-	var lake = flow_app.add_block_at_free_spot("dest")
+	var lone = flow_app.add_block_at_free_spot("database")
+	var lake = flow_app.add_block_at_free_spot("warehouse")
 	_check(not flow_app.canvas.connect_blocks(lake, lone), "can't connect out of a destination")
 	flow_app.canvas.connect_blocks(lone, lake)
 	_check(Game.deploy_flow(flow_app.canvas.nodes, flow_app.canvas.edges) != "", "unnamed source rejected")

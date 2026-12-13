@@ -111,7 +111,7 @@ func spawn_ticket(kind := ""):
 		var sc: Dictionary = Company.FLOW_SCENARIOS[t.flow_scenario]
 		t.department = sc["department"]
 		t.add_message(t.requester(), (
-			"Hi IT team,\n\nI'm %s from %s. %s Could you build this flow in Flow Studio?\n\n    %s\n\nThanks!"
+			"Hi IT team,\n\nI'm %s from %s. %s Could you build this pipeline in Flow Studio?\n\n    %s\n\nThanks!"
 		) % [t.requester(), t.department, sc["why"], "\n    ".join(Company.flow_recipe_lines(sc))])
 	elif kind == "chart":
 		var st := Company.random_source_tag()

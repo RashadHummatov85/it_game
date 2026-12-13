@@ -365,7 +365,7 @@ func help_steps(kind: String) -> Array:
 					"target": func(): return flows.palette, "app": "flows"},
 				{"text": "To connect by hand, drag from a block's [b]right dot[/b] to the next block. Wrong wire? Click it, then its red [b]×[/b].",
 					"target": func(): return flows.canvas, "app": "flows"},
-				{"text": "Click the blue [b]Data Source[/b] or the green [b]Destination[/b] block and pick the client or department from this list.",
+				{"text": "Click a blue [b]Source[/b] or a green [b]Output[/b] block and pick the client or department from this list.",
 					"target": func(): return flows.label_option, "app": "flows"},
 				{"text": "The flow must be exactly what the customer asked. Then press [b]Deploy flow[/b].", "target": func(): return flows.deploy_btn, "app": "flows"},
 			]

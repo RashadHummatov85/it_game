@@ -53,7 +53,7 @@ func _ready() -> void:
 
 	var header := PanelContainer.new()
 	header.add_theme_stylebox_override("panel", UI.box(UI.ORANGE, 0, Color.TRANSPARENT, 0, 6))
-	header.add_child(UI.label("Flow Studio  ·  Move data from our clients to our teams", 16, Color.WHITE))
+	header.add_child(UI.label("Flow Studio  ·  Data pipelines from our clients to our teams", 16, Color.WHITE))
 	root.add_child(header)
 
 	var body := HBoxContainer.new()
@@ -148,7 +148,7 @@ func add_block_at_free_spot(type: String) -> Dictionary:
 	var pos: Vector2
 	if canvas.selected != null:
 		pos = canvas.selected["pos"] + Vector2(175, 0)
-		if pos.x + canvas.NODE_SIZE.x > canvas.size.x - 10:
+		if pos.x + canvas.NODE_SIZE.x > maxf(canvas.size.x, 600.0) - 10:
 			pos = Vector2(20, canvas.selected["pos"].y + 75)
 	else:
 		var i: int = canvas.nodes.size()
@@ -168,12 +168,13 @@ func _on_selection_changed(n) -> void:
 	var options := Company.flow_label_options(n["type"])
 	label_option.disabled = options.is_empty()
 	if options.is_empty():
-		label_option.add_item("nothing to pick for this block")
+		label_option.add_item(info["tip"])
 		return
 	label_option.add_item("Choose a %s..." % info["label"])
 	for o in options:
 		label_option.add_item(o)
 	label_option.select(maxi(0, options.find(n["label"]) + 1))
+	label_option.tooltip_text = info["tip"]
 
 
 func _on_label_picked(index: int) -> void:

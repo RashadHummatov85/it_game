@@ -46,11 +46,13 @@ but you are rated on speed. A **Rating rules** box explains this when you start 
      (customer says "Source: petrolink, Data tag: HBO14OIL_IMPORT", you type `petrolink/HBO14OIL_IMPORT`).
      Pick the chart type (10 kinds) and the period (8 periods, or **Default** when the customer
      didn't mention one), then press **Build chart**.
-   - **Data flow request**: the ticket lists 3 steps. Open **Flow Studio** and drag (or click) the blocks
-     onto the canvas: **Data Source** (pick the client), one action (**Keep Only Some**, **Change Format** or
-     **Hide Personal Info**) and **Destination** (pick the department). A new block is connected after the
-     selected one automatically, or drag from a block's right dot to the next block. Wrong wire? Click it,
-     then its red ×. Press **Deploy flow**; it must match the ticket exactly.
+   - **Data flow request**: the ticket lists a small pipeline (Source, one or two Transforms, Output).
+     Open **Flow Studio** and drag (or click) blocks onto the canvas: **Sources** (Database, REST API,
+     CSV Import; pick the client), **Transform** (Filter Rows, Map Fields, Mask PII, Aggregate, Deduplicate)
+     and **Outputs** (Data Warehouse, Dashboard, Email Report; pick the department). A new block is
+     connected after the selected one automatically, or drag from a block's right dot to the next block.
+     Wrong wire? Click it, then its red ×. Press **Deploy flow**; it must match the ticket exactly,
+     including the order of the transforms.
    - **Copying text**: like a real app, drag over text in a ticket with the mouse to select it, then press
      **Ctrl+C** (or right-click > Copy), and paste with **Ctrl+V** in Workspace Admin or Charts.
 4. Back in Helpdesk, either:

@@ -113,13 +113,13 @@ func select(n) -> void:
 	queue_redraw()
 
 
-## "Start" blocks (Timer) only start flows. "Get data from" blocks can be started by a Timer.
+## Sources only send data out; outputs only take data in.
 func has_input(n: Dictionary) -> bool:
-	return Company.FLOW_BLOCKS[n["type"]]["group"] != "Start"
+	return Company.FLOW_BLOCKS[n["type"]]["group"] != "Sources"
 
 
 func has_output(n: Dictionary) -> bool:
-	return Company.FLOW_BLOCKS[n["type"]]["group"] != "Send to"
+	return Company.FLOW_BLOCKS[n["type"]]["group"] != "Outputs"
 
 
 # ------------------------------------------------------------------ drag & drop from the palette
@@ -324,7 +324,7 @@ func _draw_node(n: Dictionary, font: Font) -> void:
 		else:
 			draw_string(font, r.position + Vector2(14, 37), label, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18, 12, color)
 	else:
-		draw_string(font, r.position + Vector2(14, 37), info["group"].to_lower(), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18, 11, Color("#9aa0a6"))
+		draw_string(font, r.position + Vector2(14, 37), info.get("sub", info["group"].to_lower()), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18, 11, Color("#9aa0a6"))
 	if has_input(n):
 		draw_circle(_in_port(n), PORT_R - 1, Color.WHITE)
 		draw_arc(_in_port(n), PORT_R - 1, 0, TAU, 16, Color("#5f6368"), 2)
