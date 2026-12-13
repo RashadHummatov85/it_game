@@ -10,6 +10,8 @@ const SIZES := {
 	"bookshelf": Vector2(150, 100),
 	"headphones": Vector2(170, 80),
 	"monitor2": Vector2(150, 110),
+	"rgb_keyboard": Vector2(170, 64),
+	"rgb_mouse": Vector2(70, 90),
 }
 
 var kind := ""
@@ -27,7 +29,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if kind == "clock" or kind == "duck":
+	if kind in ["clock", "duck", "rgb_keyboard", "rgb_mouse"]:
 		queue_redraw()
 
 
@@ -47,6 +49,10 @@ func _draw() -> void:
 			_draw_bookshelf()
 		"headphones":
 			_draw_headphones()
+		"rgb_keyboard":
+			_draw_rgb_keyboard()
+		"rgb_mouse":
+			_draw_rgb_mouse()
 
 
 func _ellipse(c: Vector2, r: Vector2, color: Color, rot := 0.0) -> void:
@@ -185,3 +191,29 @@ func _draw_monitor2() -> void:
 	draw_rect(Rect2(10, 10, 130, 68), Color("#1f3b57"))
 	draw_string(ThemeDB.fallback_font, Vector2(10, 50), "2", HORIZONTAL_ALIGNMENT_CENTER, 130, 26, Color("#c9d7e6"))
 	draw_circle(Vector2(136, 80), 1.6, Color("#34a853"))
+
+
+## Rainbow colour that flows over time: the same wave as the real one on the desk.
+static func rgb_at(x: float, t: float) -> Color:
+	return Color.from_hsv(fposmod(x - t * 0.25, 1.0), 0.75, 1.0)
+
+
+## Market picture of the RGB keyboard: dark case, keys glowing in a moving rainbow.
+func _draw_rgb_keyboard() -> void:
+	_rrect(Rect2(4, 10, 162, 50), 6, Color("#101114"))
+	for r in 4:
+		for c in 13:
+			var x := 10.0 + c * 12.0
+			var col := rgb_at(c / 13.0 + r * 0.03, _t)
+			_rrect(Rect2(x, 16 + r * 10.5, 10, 8), 2, col.darkened(0.35))
+			_rrect(Rect2(x + 1, 16 + r * 10.5, 8, 6), 2, col)
+	draw_line(Vector2(8, 60), Vector2(162, 60), rgb_at(0.0, _t * 0.5), 2)
+
+
+## Market picture of the RGB mouse: glowing strip and wheel.
+func _draw_rgb_mouse() -> void:
+	_ellipse(Vector2(35, 48), Vector2(24, 36), rgb_at(0.0, _t).darkened(0.2))
+	_ellipse(Vector2(35, 48), Vector2(21, 33), Color("#141518"))
+	draw_line(Vector2(35, 14), Vector2(35, 40), Color("#000000"), 2)
+	_rrect(Rect2(32, 20, 6, 12), 3, rgb_at(0.3, _t))
+	_ellipse(Vector2(35, 70), Vector2(8, 4), rgb_at(0.6, _t))

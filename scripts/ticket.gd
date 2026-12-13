@@ -19,6 +19,7 @@ var chart_period := ""  # chart tickets only; "Default" when the customer didn't
 var flow_scenario := -1  # flow tickets only: index in Company.FLOW_SCENARIOS
 var status := Status.NEW
 var sender := ""  # Email address the request came from.
+var phish := {}  # Phishing tickets only: the MailData.PHISH template (button, tell...).
 var impostor := false  # Account request from outside the company: report it, don't create it!
 var cents_result := 0.0  # Money earned when solved (stars x Game.CENTS_PER_STAR).
 var elapsed := 0.0  # Seconds since the ticket was opened. Hidden from the player until the end.
@@ -32,7 +33,7 @@ var conversation: Array[Dictionary] = []  # {"from": String, "text": String}
 
 
 func requester() -> String:
-	return "%s %s" % [first_name, last_name]
+	return ("%s %s" % [first_name, last_name]).strip_edges()
 
 
 func subject() -> String:
@@ -41,6 +42,8 @@ func subject() -> String:
 			return "%s chart for %s" % [chart_type, chart_tag]
 		"flow":
 			return "Data flow: " + Company.FLOW_SCENARIOS[flow_scenario]["title"]
+		"phish":
+			return phish["subject"]
 	return "Account request: %s" % requester()
 
 
@@ -54,6 +57,8 @@ func kind_name() -> String:
 			return "Chart request"
 		"flow":
 			return "Data flow request"
+		"phish":
+			return "Message"
 	return "Account request"
 
 

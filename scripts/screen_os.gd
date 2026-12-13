@@ -2,7 +2,7 @@
 ## taskbar, quick app switching, toasts and the Mid chat bubble.
 ##
 ## Switching apps without Alt+Tab (which would leave the game):
-##   F1-F6        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market / Email
+##   F1-F7        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market / Email / Byte Chase
 ##   Ctrl+Tab     next open app (Ctrl+Shift+Tab: previous)
 ##   Esc          back to the desktop (on the desktop: pause menu)
 extends Control
@@ -18,6 +18,7 @@ const ChartsApp = preload("res://scripts/apps/charts_app.gd")
 const FlowApp = preload("res://scripts/apps/flow_app.gd")
 const MarketApp = preload("res://scripts/apps/market_app.gd")
 const EmailApp = preload("res://scripts/apps/email_app.gd")
+const ArcadeApp = preload("res://scripts/apps/arcade_app.gd")
 const XpBar = preload("res://scripts/xp_bar.gd")
 const DesktopIcon = preload("res://scripts/desktop_icon.gd")
 const Tutorial = preload("res://scripts/ui/tutorial.gd")
@@ -31,6 +32,7 @@ const APPS := [
 	{"id": "flows", "name": "Flow Studio", "key": KEY_F4, "color": Color("#e37400"), "glyph": ">"},
 	{"id": "market", "name": "Market", "key": KEY_F5, "color": Color("#a142f4"), "glyph": "$"},
 	{"id": "email", "name": "Email", "key": KEY_F6, "color": Color("#c5221f"), "glyph": "✉"},
+	{"id": "arcade", "name": "Byte Chase", "key": KEY_F7, "color": Color("#0b7a4b"), "glyph": "◆"},
 ]
 const MID_BUBBLE_TIME := 5.0
 const TASKBAR_H := 40.0
@@ -42,6 +44,7 @@ var charts: Control
 var flows: Control
 var market: Control
 var email: Control
+var arcade: Control
 var xp_bar: Control
 var desktop: Control
 var current_app := ""  # "" = desktop
@@ -111,7 +114,8 @@ func _ready() -> void:
 	flows = FlowApp.new()
 	market = MarketApp.new()
 	email = EmailApp.new()
-	var nodes := [helpdesk, admin, charts, flows, market, email]
+	arcade = ArcadeApp.new()
+	var nodes := [helpdesk, admin, charts, flows, market, email, arcade]
 	for i in APPS.size():
 		var info: Dictionary = APPS[i]
 		_app_nodes[info["id"]] = nodes[i]
@@ -140,6 +144,11 @@ func _ready() -> void:
 	Game.ticket_added.connect(_on_ticket_added)
 	Game.email_added.connect(_on_email_added)
 	Game.emails_changed.connect(_refresh_taskbar)
+	Game.game_invite_changed.connect(_refresh_taskbar)
+	Game.play_online_requested.connect(func(_who):
+		open_app("arcade")
+		if arcade.state != "play":
+			arcade.show_menu())
 	Game.incident.connect(func(text): toast("⚠ " + text, UI.RED))
 	Game.ticket_changed.connect(_on_ticket_changed)
 	Game.xp_changed.connect(_on_xp_changed)
@@ -383,15 +392,15 @@ func _layout_tasks(animate: bool) -> void:
 	var count := 0
 	for id in open_apps:
 		if _task_buttons.has(id):
-			natural += _task_buttons[id].get_meta("natural_w", 100.0) + TASK_GAP
+			natural += _task_buttons[id].get_meta("natural_w", 100.0)
 			count += 1
-	var room := _task_area.size.x if _task_area != null else natural
-	var factor := 1.0 if natural <= room or natural <= 0.0 else room / natural
+	var room := (_task_area.size.x if _task_area != null else natural) - TASK_GAP * maxf(0.0, count - 1)
+	var factor := 1.0 if natural <= room or natural <= 0.0 else maxf(0.0, room) / natural
 	for id in open_apps:
 		var b: Control = _task_buttons.get(id)
 		if b == null:
 			continue
-		b.custom_minimum_size.x = maxf(36.0, float(b.get_meta("natural_w", 100.0)) * factor)
+		b.custom_minimum_size.x = maxf(30.0, float(b.get_meta("natural_w", 100.0)) * factor)
 		b.size = Vector2(b.custom_minimum_size.x, h)
 		b.set_meta("slot_x", x)
 		if id != _drag_id:
@@ -522,7 +531,7 @@ func _build_desktop(parent: Control) -> void:
 	var brand := UI.label("Nimbus Corp  ·  IT Support", 26, Color(1, 1, 1, 0.25))
 	brand.position = Vector2(590, 14)
 	desktop.add_child(brand)
-	var hint := UI.label("Click an icon to open an app.   F1-F6: open apps   Ctrl+Tab: switch   Esc: desktop", 12, Color(1, 1, 1, 0.7))
+	var hint := UI.label("Click an icon to open an app.   F1-F7: open apps   Ctrl+Tab: switch   Esc: desktop", 12, Color(1, 1, 1, 0.7))
 	hint.position = Vector2(16, 450)
 	desktop.add_child(hint)
 	var grid := GridContainer.new()
@@ -572,6 +581,13 @@ func help_steps(kind: String) -> Array:
 			"target": func(): return hd.reply_btn.get_parent(), "app": "helpdesk"},
 	]
 	var middle: Array = []
+	if kind == "phish":
+		return [
+			{"text": "Careful: this message is [b]phishing[/b]. Look at the sender: it's not [b]nimbus-corp.com[/b], and it rushes you to click.",
+				"target": func(): return hd._meta, "app": "helpdesk"},
+			{"text": "Never press its button. Press [b]⚠ Report fake[/b] instead: you get XP and money for it.",
+				"target": func(): return hd.report_btn, "app": "helpdesk"},
+		]
 	match kind:
 		"account":
 			middle = [
@@ -765,7 +781,7 @@ func _build_tray() -> void:
 		_refresh_tray())
 	v.add_child(fullscreen_btn)
 
-	var tips := UI.label("Tip: Ctrl+Tab switches apps, F1-F6 open them.", 11, Color("#9aa0a6"))
+	var tips := UI.label("Tip: Ctrl+Tab switches apps, F1-F7 open them.", 11, Color("#9aa0a6"))
 	v.add_child(tips)
 	add_child(tray)
 
@@ -821,6 +837,7 @@ func _refresh_taskbar() -> void:
 	var open := Game.open_ticket_count()
 	_icons["helpdesk"].set_badge(open)
 	_icons["email"].set_badge(Game.unread_email_count())
+	_icons["arcade"].set_badge(0 if Game.game_invite.is_empty() else 1)
 	_money_label.text = "  " + Game.format_money(Game.money_cents) + "  "
 	if not _drag_id.is_empty():
 		_taskbar_dirty = true  # Don't pull the button out from under the mouse.

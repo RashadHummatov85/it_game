@@ -2,6 +2,8 @@
 ## Everything is simple shapes drawn in code, so there are no image files yet.
 extends Control
 
+const AccessoryView = preload("res://scripts/accessories/accessory_view.gd")
+
 ## Where the monitor's screen is, in 1280x720 game coordinates.
 const SCREEN_RECT := Rect2(180, 28, 920, 520)
 const BEZEL := 14.0
@@ -156,8 +158,13 @@ func _kb_quad(u0: float, v0: float, u1: float, v1: float) -> PackedVector2Array:
 
 
 func _draw_keyboard_and_mouse() -> void:
+	var rgb_kb: bool = Game.placed_items.has("rgb_keyboard")
+	var rgb_mouse: bool = Game.placed_items.has("rgb_mouse")
 	# Soft shadow, then the case with a front lip.
 	_draw_ellipse(Vector2(640, 712), Vector2(232, 9), Color(0, 0, 0, 0.25))
+	if rgb_kb:  # Glow on the desk under the keyboard.
+		for i in 3:
+			_draw_ellipse(Vector2(640, 708), Vector2(250 - i * 12, 14 - i * 3), AccessoryView.rgb_at(i * 0.1, _t) * Color(1, 1, 1, 0.12))
 	draw_colored_polygon(PackedVector2Array([KB_BACK_L + Vector2(-6, -4), KB_BACK_R + Vector2(6, -4),
 		KB_FRONT_R + Vector2(8, 8), KB_FRONT_L + Vector2(-8, 8)]), Color("#16181b"))
 	draw_colored_polygon(PackedVector2Array([KB_BACK_L + Vector2(-3, -2), KB_BACK_R + Vector2(3, -2),
@@ -174,6 +181,9 @@ func _draw_keyboard_and_mouse() -> void:
 			var accent: bool = key[1] == "a"
 			var side := Color("#1f2226")
 			var top := Color("#3a3e45") if not accent else Color("#2f5fb3")
+			if rgb_kb:
+				top = AccessoryView.rgb_at(u * 0.8 + r * 0.04, _t)
+				side = top.darkened(0.6)
 			draw_colored_polygon(_kb_quad(u + 0.003, v0, u + w - 0.003, v1), side)
 			draw_colored_polygon(_kb_quad(u + 0.007, v0 + 0.01, u + w - 0.007, v1 - 0.07), top)
 			# Little shine on the top edge of each cap.
@@ -196,15 +206,21 @@ func _draw_keyboard_and_mouse() -> void:
 	# Mouse body with a shadow, two buttons, scroll wheel and a shine.
 	var m := Vector2(930, 674)
 	_draw_ellipse(m + Vector2(3, 5), Vector2(20, 27), Color(0, 0, 0, 0.3))
+	if rgb_mouse:
+		_draw_ellipse(m + Vector2(0, 2), Vector2(27, 34), AccessoryView.rgb_at(0.0, _t) * Color(1, 1, 1, 0.25))
+		_draw_ellipse(m, Vector2(22, 30), AccessoryView.rgb_at(0.0, _t))
 	_draw_ellipse(m, Vector2(20, 28), Color("#16181b"))
 	_draw_ellipse(m + Vector2(0, -1), Vector2(18, 26), Color("#2b2e33"))
 	_draw_ellipse(m + Vector2(0, 8), Vector2(16, 17), Color("#24272b"))
 	draw_line(m + Vector2(0, -26), m + Vector2(0, -6), Color("#16181b"), 2)
 	draw_line(m + Vector2(-16, -6), m + Vector2(16, -6), Color(0, 0, 0, 0.35), 1.5)
-	_draw_rounded_rect(Rect2(m + Vector2(-2.5, -20), Vector2(5, 10)), 2, Color("#5f6368"))
+	_draw_rounded_rect(Rect2(m + Vector2(-2.5, -20), Vector2(5, 10)), 2, AccessoryView.rgb_at(0.3, _t) if rgb_mouse else Color("#5f6368"))
 	draw_line(m + Vector2(-2, -17), m + Vector2(2, -17), Color("#9aa0a6"), 1)
 	_draw_ellipse(m + Vector2(-8, -14), Vector2(4, 8), Color(1, 1, 1, 0.08))
-	draw_circle(m + Vector2(0, 16), 1.5, Color("#1a73e8"))
+	if rgb_mouse:
+		draw_line(m + Vector2(-10, 20), m + Vector2(10, 20), AccessoryView.rgb_at(0.6, _t), 3)
+	else:
+		draw_circle(m + Vector2(0, 16), 1.5, Color("#1a73e8"))
 
 
 func _draw_mug(base: Vector2) -> void:

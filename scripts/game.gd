@@ -37,8 +37,12 @@ const MARKET_ITEMS := {
 	"poster": {"name": "Nimbus poster", "description": "A framed company poster for the wall.", "price": 20.0},
 	"clock": {"name": "Wall clock", "description": "Shows the real time. Ticks quietly.", "price": 30.0},
 	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 45.0},
-	"monitor2": {"name": "Second monitor", "description": "A second screen to the right. Move the mouse to the right edge to look at it. (Free while testing.)", "price": 0.0},
+	"monitor2": {"name": "Second monitor", "description": "A second screen to the right. Move the mouse to the right edge to look at it.", "price": 60.0},
+	"rgb_keyboard": {"name": "RGB keyboard", "description": "Your keyboard, but every key glows in a slow rainbow.", "price": 35.0},
+	"rgb_mouse": {"name": "RGB mouse", "description": "A gaming mouse with a glowing strip and wheel.", "price": 20.0},
 }
+## While developing: everything in the Market costs 0. Set to false for the real prices above.
+var dev_free := true
 
 ## Music albums for the player in the taskbar tray. Real songs, all CC0 (public domain) from
 ## OpenGameArt.org, so they are free to use in a Steam game. Sources: audio/music/LICENSES.md.
@@ -125,11 +129,17 @@ var shift_time := 0.0  # Seconds worked in this shift (breaks don't count).
 ## body, button, tell, state ("new"/"read"/"reported"/"clicked"), deleted}
 const EMAIL_FIRST := 20.0  # Seconds into the shift for the first email.
 const EMAIL_EVERY := Vector2(100.0, 170.0)  # Then one every this many seconds (random).
-const PHISH_CHANCE := 0.6
+const FRIEND_CHANCE := 0.4  # Share of emails that are a friend asking you to play.
+const PHISH_TICKET_CHANCE := 0.2  # Share of tickets that are phishing (after the first account ticket).
+const FRIEND_NAME := "Kamran"
 const PHISH_REPORT_XP := 5
 const PHISH_REPORT_CENTS := 2.0
 var emails: Array[Dictionary] = []
 var next_email_in := EMAIL_FIRST
+var game_invite := ""  # Friend waiting to play the arcade game with you ("" = nobody).
+signal game_invite_changed
+## Someone clicked "Play" on a friend's invite: the screen opens the arcade online.
+signal play_online_requested(friend: String)
 var _mail_id := 1
 var _mail_bag: Array = []  # Templates not used yet this game, so mails don't repeat too soon.
 var show_rules_on_start := true  # New game: show the rules. Continue: skip them.
@@ -204,8 +214,8 @@ func on_shift() -> bool:
 ## A random new email: phishing or a normal work email. kind "" = random.
 func spawn_email(kind := "") -> Dictionary:
 	if kind.is_empty():
-		kind = "phish" if randf() < PHISH_CHANCE else "work"
-	var pool: Array = MailData.PHISH if kind == "phish" else MailData.WORK
+		kind = "friend" if randf() < FRIEND_CHANCE and game_invite.is_empty() else "work"
+	var pool: Array = {"phish": MailData.PHISH, "friend": MailData.FRIEND}.get(kind, MailData.WORK)
 	var fresh := pool.filter(func(m): return not _mail_bag.has(m["subject"]))
 	if fresh.is_empty():
 		for m in pool:
@@ -215,6 +225,9 @@ func spawn_email(kind := "") -> Dictionary:
 	_mail_bag.append(tpl["subject"])
 	var mail := tpl.duplicate()
 	mail["kind"] = kind
+	if kind == "friend":
+		game_invite = FRIEND_NAME
+		game_invite_changed.emit()
 	return _add_mail(mail)
 
 
@@ -250,6 +263,9 @@ func read_email(mail: Dictionary) -> void:
 ## Clicking the button inside an email. Returns what happened (shown to the player).
 func click_email_button(mail: Dictionary) -> String:
 	read_email(mail)
+	if mail["kind"] == "friend":
+		play_online_requested.emit(FRIEND_NAME)
+		return "Opening Byte Chase..."
 	if mail["kind"] != "phish":
 		return "Done."
 	if mail["state"] == "clicked":
@@ -282,6 +298,22 @@ func report_email(mail: Dictionary) -> String:
 	return "False alarm: this email really is from %s. %d XP." % [mail["from_addr"], FALSE_ALARM_XP]
 
 
+## The friend's game invite was used (or you played with them).
+func clear_invite() -> void:
+	if not game_invite.is_empty():
+		game_invite = ""
+		game_invite_changed.emit()
+
+
+## Clicking the bait button in a phishing ticket ("Buy now with one click"...).
+func click_phish_ticket(t) -> void:
+	if not t.is_open():
+		return
+	mark_opened(t)
+	_security_incident(t, "You clicked \"%s\" in a phishing message from %s. %s" % [t.phish["button"], t.sender, t.phish["tell"]])
+	ticket_changed.emit(t)
+
+
 func delete_email(mail: Dictionary) -> void:
 	read_email(mail)
 	mail["deleted"] = true
@@ -309,6 +341,8 @@ func spawn_ticket(kind := "", impostor = null):
 	next_ticket_in = TICKET_INTERVAL
 	if kind.is_empty():
 		kind = ["account", "chart", "flow"].pick_random()
+		if seen_tutorials.has("account") and randf() < PHISH_TICKET_CHANCE:
+			kind = "phish"
 	var t := Ticket.new()
 	t.id = _next_id
 	_next_id += 1
@@ -316,7 +350,16 @@ func spawn_ticket(kind := "", impostor = null):
 	t.first_name = Company.FIRST_NAMES.pick_random()
 	t.last_name = Company.LAST_NAMES.pick_random()
 	t.department = Company.department_list().pick_random()
-	if kind == "flow":
+	if kind == "phish":
+		var tpl: Dictionary = MailData.PHISH.pick_random()
+		t.phish = tpl
+		t.impostor = true
+		t.first_name = tpl["from_name"]
+		t.last_name = ""
+		t.department = "Outside"
+		t.sender = tpl["from_addr"]
+		t.add_message(tpl["from_name"], tpl["body"])
+	elif kind == "flow":
 		t.flow_scenario = randi() % Company.FLOW_SCENARIOS.size()
 		var sc: Dictionary = Company.FLOW_SCENARIOS[t.flow_scenario]
 		t.department = sc["department"]
@@ -557,7 +600,7 @@ func request_mid_review(t) -> bool:
 		return false
 	t.reviewed = true
 	if t.impostor:
-		var warn := "Stop! #%d came from %s. That's not our company. Report it as suspicious." % [t.id, t.sender]
+		var warn := "Stop! #%d came from %s. That's not our company. Report it as fake." % [t.id, t.sender]
 		t.add_message(MID_NAME, warn)
 		mid_said.emit(warn)
 		ticket_changed.emit(t)
@@ -584,7 +627,7 @@ func report_suspicious(t) -> bool:
 		t.status = Ticket.Status.REPORTED
 		t.xp_result = REPORT_XP
 		t.cents_result = REPORT_CENTS
-		t.add_message("Security", "Good catch! %s is not a Nimbus Corp address. The request was blocked." % t.sender)
+		t.add_message("Security", "Good catch! %s is not a Nimbus Corp address. Blocked.%s" % [t.sender, ("\nWhat gave it away: " + t.phish["tell"]) if t.kind == "phish" else ""])
 		_add_xp(REPORT_XP)
 		add_money(REPORT_CENTS)
 		ticket_changed.emit(t)
@@ -694,6 +737,8 @@ func add_money(cents: float) -> void:
 
 ## Price of a Market item or album.
 func price_of(item_id: String) -> float:
+	if dev_free:
+		return 0.0
 	if MARKET_ITEMS.has(item_id):
 		return MARKET_ITEMS[item_id]["price"]
 	return ALBUMS[item_id]["price"]
@@ -850,6 +895,8 @@ func reset() -> void:
 	shift = Shift.OFF
 	shift_time = 0.0
 	emails.clear()
+	game_invite = ""
+	game_invite_changed.emit()
 	_mail_bag.clear()
 	next_email_in = EMAIL_FIRST
 	_next_id = 1001

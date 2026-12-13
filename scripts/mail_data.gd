@@ -1,5 +1,6 @@
 ## Emails for the Email app. Everyone and every company here is made up.
-##   kind "phish": a trap. Clicking its button costs you; "Report phishing" earns a reward.
+##   kind "phish": a trap. These now arrive as Helpdesk tickets (see Game.spawn_ticket), not emails.
+##   kind "friend": your friend asks you to play the arcade game. Its button starts it.
 ##   kind "work":  a normal company email. Its button is safe.
 ##   tell: what gives the phishing away (shown after you report or click it).
 extends RefCounted
@@ -86,11 +87,33 @@ const WORK := [
 	},
 ]
 
+## A friend from the Support team inviting you to the arcade game on the desktop.
+const FRIEND := [
+	{
+		"from_name": "Kamran (Support)", "from_addr": "kamran.aliyev@nimbus-corp.com",
+		"subject": "Take a break? Let's play",
+		"body": "Bro, take a break, it's been crazy today.\nOne round of Byte Chase? I'm online now. Loser buys the tea!\n\nKamran",
+		"button": "Play with Kamran",
+	},
+	{
+		"from_name": "Kamran (Support)", "from_addr": "kamran.aliyev@nimbus-corp.com",
+		"subject": "Rematch??",
+		"body": "Last time was luck. Rematch in Byte Chase, right now. I'm waiting in the game.\n\nKamran",
+		"button": "Play with Kamran",
+	},
+	{
+		"from_name": "Kamran (Support)", "from_addr": "kamran.aliyev@nimbus-corp.com",
+		"subject": "5 minute break",
+		"body": "My queue is empty, yours? Quick game of Byte Chase before the next wave of tickets?\n\nKamran",
+		"button": "Play with Kamran",
+	},
+]
+
 ## Messages from your manager, sent when something happens.
 const MANAGER := {
 	"welcome": {
 		"subject": "Welcome to your shift",
-		"body": "Hi,\n\nWelcome to the helpdesk! Two things:\n1. Tickets come in the Helpdesk app. Send the auto-reply quickly, then solve them.\n2. Watch out for phishing in this inbox. If an email looks fake, press Report phishing. Never click its buttons.\n\nGood luck!\nLeyla",
+		"body": "Hi,\n\nWelcome to the helpdesk! Two things:\n1. Tickets come in the Helpdesk app. Send the auto-reply quickly, then solve them.\n2. Some tickets are phishing or fake requests. Check the sender: if it's not nimbus-corp.com (or HR for accounts), press Report fake. Never click their buttons.\n\nGood luck!\nLeyla",
 	},
 	"incident": {
 		"subject": "About today's security incident",
@@ -98,6 +121,6 @@ const MANAGER := {
 	},
 	"good_catch": {
 		"subject": "Nice catch!",
-		"body": "Hi,\n\nSecurity says you reported a phishing attempt. That's exactly what we need. Keep it up!\n\nLeyla",
+		"body": "Hi,\n\nSecurity says you reported a fake request. That's exactly what we need. Keep it up!\n\nLeyla",
 	},
 }

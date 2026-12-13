@@ -1,6 +1,6 @@
-## Email app: your work inbox. Messages from your manager and the company... and phishing.
-## Look at the sender's address. Fake ones: press "Report phishing" (reward).
-## Clicking the button inside a phishing email is a security incident (XP and money lost).
+## Email app: your work inbox. Messages from your manager, the company and your friend Kamran,
+## who sometimes asks you to take a break and play the arcade game on the desktop.
+## (Phishing comes in as Helpdesk tickets, not here.)
 extends Control
 
 const UI = preload("res://scripts/ui_kit.gd")
@@ -12,7 +12,6 @@ var _subject: Label
 var _from: Label
 var _body: RichTextLabel
 var action_btn: Button  # The email's own button ("Buy now", "Keep my password"...).
-var report_btn: Button
 var delete_btn: Button
 var _result: Label
 var _header: Label
@@ -89,10 +88,6 @@ func _ready() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = SIZE_EXPAND_FILL
 	buttons.add_child(sp)
-	report_btn = UI.button("⚠ Report phishing", true)
-	report_btn.tooltip_text = "Looks fake? Report it to Security (reward if you're right)."
-	report_btn.pressed.connect(func(): _show_result(Game.report_email(selected)))
-	buttons.add_child(report_btn)
 	delete_btn = UI.button("Delete", true)
 	delete_btn.pressed.connect(func():
 		Game.delete_email(selected)
@@ -159,4 +154,3 @@ func _refresh() -> void:
 	_body.text = selected["body"]
 	action_btn.visible = selected["button"] != ""
 	action_btn.text = selected["button"]
-	report_btn.disabled = selected["state"] in ["reported", "clicked"]

@@ -185,6 +185,7 @@ func _ready() -> void:
 	# 7. Wallet and market.
 	var market = screen.market
 	Game.money_cents = 0.0  # Earlier tests solved tickets, which pays money.
+	Game.dev_free = false  # Test the real prices.
 	market.buy_buttons["cat"].pressed.emit()
 	_check(not Game.owned_items.has("cat"), "can't buy the cat with no money")
 	Game.running = true
@@ -304,6 +305,7 @@ func _ready() -> void:
 	screen.close_app("market")
 	screen.close_app("charts")
 	screen.close_app("email")
+	screen.close_app("arcade")
 	_check(not screen.open_apps.has("charts") and screen.desktop.visible, "closing an app")
 
 	# Tray: quick settings popup with the music player and fullscreen.
@@ -333,10 +335,11 @@ func _ready() -> void:
 	_check(Game.MARKET_ITEMS.size() >= 6, "at least 6 market items")
 	for item_id in Game.MARKET_ITEMS:
 		var view = DeskItems.make_view(item_id)
-		_check(view != null and (DeskItems.SPOTS.has(item_id) or item_id == "monitor2"), "%s has a picture and a desk spot" % item_id)
+		_check(view != null and (DeskItems.SPOTS.has(item_id) or item_id in ["monitor2", "rgb_keyboard", "rgb_mouse"]), "%s has a picture and a desk spot" % item_id)
 		view.free()
 
 	# Second monitor: free in the Market, adds a screen you can look at and move windows to.
+	Game.dev_free = true  # Back to "everything free while developing".
 	market.buy_buttons["monitor2"].pressed.emit()
 	await get_tree().process_frame
 	_check(main.second_desk != null and screen.screen2 != null and main.edge_right.visible, "second monitor appears after buying it")
@@ -498,6 +501,40 @@ func _ready() -> void:
 	_check(Game.report_suspicious(imp) and imp.status == Ticket.Status.REPORTED, "reporting an impostor works")
 	var real = Game.spawn_ticket("account", false)
 	_check(not Game.report_suspicious(real) and real.is_open(), "reporting a real request is a false alarm")
+
+	# 10. Phishing comes as a ticket; friend mail invites you to Byte Chase.
+	var ph_t = Game.spawn_ticket("phish")
+	_check(ph_t.impostor and not ph_t.phish.is_empty() and not ph_t.sender.ends_with("@nimbus-corp.com"), "phishing ticket")
+	hd.select_ticket(ph_t)
+	_check(hd.bait_btn.visible and hd.report_btn.visible and not hd.reply_btn.visible, "phishing ticket shows its bait + Report fake")
+	xp_before = Game.xp
+	hd.bait_btn.pressed.emit()
+	_check(ph_t.status == Ticket.Status.FAILED and Game.xp < xp_before, "clicking the phishing button is an incident")
+	var ph_t2 = Game.spawn_ticket("phish")
+	_check(Game.report_suspicious(ph_t2) and ph_t2.status == Ticket.Status.REPORTED, "reporting a phishing ticket works")
+	for i in 20:
+		_check(Game.spawn_email()["kind"] != "phish", "no phishing in the inbox") if i == 19 else Game.spawn_email()
+	Game.clear_invite()
+	var fm: Dictionary = Game.spawn_email("friend")
+	_check(Game.game_invite == Game.FRIEND_NAME and screen.arcade.online_btn.text.contains(Game.FRIEND_NAME) and not screen.arcade.online_btn.disabled, "friend invite shows Play online")
+	Game.click_email_button(fm)
+	_check(screen.current_app == "arcade", "invite button opens Byte Chase")
+	screen.arcade.online_btn.pressed.emit()
+	_check(screen.arcade.online and screen.arcade.state == "ready" and Game.game_invite.is_empty(), "online game starts")
+	var arc = screen.arcade
+	arc.state = "play"
+	var left: int = arc.packets_left()
+	for i in 300:
+		arc.step(1.0 / 30.0)
+	_check(arc.packets_left() < left and arc.friend_score > 0, "friend robot collects packets")
+	arc.start(false)
+	arc.state = "play"
+	arc.player["want"] = Vector2i.LEFT
+	for i in 60:
+		arc.step(1.0 / 30.0)
+	_check(arc.score > 0 or arc.lives < 3, "player moves and eats packets")
+	screen.close_app("arcade")
+	_check(Game.price_of("rgb_keyboard") == 0.0 and Game.buy_item("rgb_keyboard") == "" and Game.placed_items.has("rgb_mouse") == false, "RGB keyboard is free while developing")
 
 	print("SMOKE TEST: %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(1 if _fails > 0 else 0)
