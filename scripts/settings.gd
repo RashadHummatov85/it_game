@@ -22,7 +22,9 @@ func load_settings() -> void:
 	_loading = true
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) == OK:
-		Music.set_volume(cfg.get_value("audio", "music_volume", 0.5))
+		# Saves from before the quieter default (no "volume_v2" key) start at the new quiet volume.
+		if cfg.has_section_key("audio", "volume_v2"):
+			Music.set_volume(cfg.get_value("audio", "music_volume", Music.DEFAULT_VOLUME))
 		if cfg.get_value("audio", "music_muted", false) != Music.muted:
 			Music.toggle_mute()
 		fullscreen = cfg.get_value("display", "fullscreen", false)
@@ -40,6 +42,7 @@ func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "music_volume", Music.volume)
 	cfg.set_value("audio", "music_muted", Music.muted)
+	cfg.set_value("audio", "volume_v2", true)
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("display", "window_size", window_size_index)
 	cfg.set_value("game", "taskbar_order", Array(taskbar_order))

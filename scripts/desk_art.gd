@@ -67,20 +67,82 @@ func _draw_monitor() -> void:
 	draw_circle(Vector2(outer.end.x - 22, outer.end.y - 7), 2.5, Color("#34a853"))
 
 
+## Keyboard corners in slight perspective (the back edge is narrower than the front).
+const KB_BACK_L := Vector2(446, 634)
+const KB_BACK_R := Vector2(834, 634)
+const KB_FRONT_L := Vector2(420, 708)
+const KB_FRONT_R := Vector2(860, 708)
+## Key rows: widths in "key units", 15 units per row. "" = normal key, "a" = accent key.
+const KB_ROWS := [
+	[[1, "a"], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [2, ""]],
+	[[1.5, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1.5, ""]],
+	[[1.75, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [2.25, "a"]],
+	[[2.25, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [1, ""], [2.75, ""]],
+	[[1.25, ""], [1.25, ""], [1.25, ""], [6.25, ""], [1.25, ""], [1.25, ""], [1.25, ""], [1.25, ""]],
+]
+
+
+## Maps (u, v) in 0..1 across the keyboard top to a point on screen.
+func _kb_point(u: float, v: float) -> Vector2:
+	var back := KB_BACK_L.lerp(KB_BACK_R, u)
+	var front := KB_FRONT_L.lerp(KB_FRONT_R, u)
+	return back.lerp(front, v)
+
+
+func _kb_quad(u0: float, v0: float, u1: float, v1: float) -> PackedVector2Array:
+	return PackedVector2Array([_kb_point(u0, v0), _kb_point(u1, v0), _kb_point(u1, v1), _kb_point(u0, v1)])
+
+
 func _draw_keyboard_and_mouse() -> void:
-	var kb := Rect2(420, 640, 440, 62)
-	_draw_rounded_rect(kb.grow(3), 8, Color("#1c1e21"))
-	_draw_rounded_rect(kb, 6, Color("#2b2e33"))
-	var cols := 14
-	var key_w := (kb.size.x - 16) / cols
-	for row in 3:
-		for col in cols:
-			var r := Rect2(kb.position.x + 8 + col * key_w, kb.position.y + 7 + row * 17, key_w - 4, 13)
-			draw_rect(r, Color("#3c4047"))
-	# Mouse.
-	_draw_ellipse(Vector2(925, 668), Vector2(20, 28), Color("#1c1e21"))
-	_draw_ellipse(Vector2(925, 666), Vector2(17, 25), Color("#2b2e33"))
-	draw_line(Vector2(925, 642), Vector2(925, 660), Color("#1c1e21"), 2)
+	# Soft shadow, then the case with a front lip.
+	_draw_ellipse(Vector2(640, 712), Vector2(232, 9), Color(0, 0, 0, 0.25))
+	draw_colored_polygon(PackedVector2Array([KB_BACK_L + Vector2(-6, -4), KB_BACK_R + Vector2(6, -4),
+		KB_FRONT_R + Vector2(8, 8), KB_FRONT_L + Vector2(-8, 8)]), Color("#16181b"))
+	draw_colored_polygon(PackedVector2Array([KB_BACK_L + Vector2(-3, -2), KB_BACK_R + Vector2(3, -2),
+		KB_FRONT_R + Vector2(4, 2), KB_FRONT_L + Vector2(-4, 2)]), Color("#25282c"))
+	# Keys.
+	var margin_u := 0.025
+	var rows := KB_ROWS.size()
+	for r in rows:
+		var v0 := 0.06 + r * (0.88 / rows)
+		var v1 := v0 + 0.88 / rows - 0.035
+		var u := margin_u
+		for key in KB_ROWS[r]:
+			var w: float = key[0] / 15.0 * (1.0 - margin_u * 2)
+			var accent: bool = key[1] == "a"
+			var side := Color("#1f2226")
+			var top := Color("#3a3e45") if not accent else Color("#2f5fb3")
+			draw_colored_polygon(_kb_quad(u + 0.003, v0, u + w - 0.003, v1), side)
+			draw_colored_polygon(_kb_quad(u + 0.007, v0 + 0.01, u + w - 0.007, v1 - 0.07), top)
+			# Little shine on the top edge of each cap.
+			draw_line(_kb_point(u + 0.009, v0 + 0.02), _kb_point(u + w - 0.009, v0 + 0.02), Color(1, 1, 1, 0.08), 1)
+			u += w
+	# Status LEDs in the corner.
+	for i in 3:
+		draw_circle(_kb_point(0.93 + i * 0.018, 0.025), 1.4, Color("#34a853") if i == 0 else Color("#3c4043"))
+
+	# Mouse pad.
+	var pad := PackedVector2Array([Vector2(884, 630), Vector2(978, 630), Vector2(990, 712), Vector2(874, 712)])
+	draw_colored_polygon(pad, Color("#1e2a3a"))
+	draw_polyline(PackedVector2Array([pad[0], pad[1], pad[2], pad[3], pad[0]]), Color("#2f3f55"), 2)
+	# Cable going back behind the monitor.
+	var cable := PackedVector2Array()
+	for i in 16:
+		var k := i / 15.0
+		cable.append(Vector2(930 + sin(k * PI) * 18 - k * 60, 644 - k * 46))
+	draw_polyline(cable, Color("#16181b"), 3)
+	# Mouse body with a shadow, two buttons, scroll wheel and a shine.
+	var m := Vector2(930, 674)
+	_draw_ellipse(m + Vector2(3, 5), Vector2(20, 27), Color(0, 0, 0, 0.3))
+	_draw_ellipse(m, Vector2(20, 28), Color("#16181b"))
+	_draw_ellipse(m + Vector2(0, -1), Vector2(18, 26), Color("#2b2e33"))
+	_draw_ellipse(m + Vector2(0, 8), Vector2(16, 17), Color("#24272b"))
+	draw_line(m + Vector2(0, -26), m + Vector2(0, -6), Color("#16181b"), 2)
+	draw_line(m + Vector2(-16, -6), m + Vector2(16, -6), Color(0, 0, 0, 0.35), 1.5)
+	_draw_rounded_rect(Rect2(m + Vector2(-2.5, -20), Vector2(5, 10)), 2, Color("#5f6368"))
+	draw_line(m + Vector2(-2, -17), m + Vector2(2, -17), Color("#9aa0a6"), 1)
+	_draw_ellipse(m + Vector2(-8, -14), Vector2(4, 8), Color(1, 1, 1, 0.08))
+	draw_circle(m + Vector2(0, 16), 1.5, Color("#1a73e8"))
 
 
 func _draw_mug(base: Vector2) -> void:

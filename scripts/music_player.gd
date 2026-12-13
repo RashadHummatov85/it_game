@@ -9,7 +9,9 @@ const TRACKS := [
 
 signal settings_changed
 
-var volume := 0.5  # 0..1
+const DEFAULT_VOLUME := 0.15  # Quiet by default: barely there in the background.
+
+var volume := DEFAULT_VOLUME  # 0..1
 var muted := false
 var player: AudioStreamPlayer
 var _index := 0

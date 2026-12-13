@@ -4,10 +4,16 @@ extends Control
 
 const UI = preload("res://scripts/ui_kit.gd")
 const CatView = preload("res://scripts/accessories/cat_view.gd")
+const AccessoryView = preload("res://scripts/accessories/accessory_view.gd")
 
 ## Accessory id -> where its top-left corner goes on the 1280x720 desk.
 const SPOTS := {
 	"cat": Vector2(985, 608),
+	"duck": Vector2(782, 548),
+	"headphones": Vector2(205, 606),
+	"poster": Vector2(32, 272),
+	"clock": Vector2(1145, 70),
+	"bookshelf": Vector2(1120, 250),
 }
 
 var views := {}  # item id -> Control
@@ -37,6 +43,11 @@ static func make_view(item_id: String) -> Control:
 	match item_id:
 		"cat":
 			return CatView.new()
+	if AccessoryView.SIZES.has(item_id):
+		var v := AccessoryView.new()
+		v.kind = item_id
+		v.custom_minimum_size = AccessoryView.base_size(item_id)
+		return v
 	return null
 
 

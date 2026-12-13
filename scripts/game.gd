@@ -18,7 +18,7 @@ signal items_changed
 const FIRST_TICKET_DELAY := 5.0
 const TICKET_INTERVAL := 60.0  # A new ticket every minute. The player never sees this timer.
 const MID_NAME := "Farid (Mid)"
-const AUTO_REPLY_LIMIT := 10.0  # Send the auto-reply within this many seconds of a ticket arriving...
+const AUTO_REPLY_LIMIT := 30.0  # Send the auto-reply within this many seconds of a ticket arriving...
 const MISSED_AUTO_REPLY_FACTOR := 0.5  # ...or the XP you earn from that ticket is halved.
 const DIRECT_REPLY_MULTIPLIER := 1.25  # Replying without a Mid review: 1.25x XP won, and 1.25x XP lost if wrong.
 const CENTS_PER_MINUTE := 0.5  # Wallet income for time spent playing.
@@ -26,19 +26,26 @@ const CENTS_PER_MINUTE := 0.5  # Wallet income for time spent playing.
 ## Things you can buy in the Market app. Bought items appear on the desk.
 const MARKET_ITEMS := {
 	"cat": {"name": "Sleeping cat", "description": "A tiny cat that naps next to your keyboard.", "price": 0.5},
+	"duck": {"name": "Rubber duck", "description": "Explain the problem to the duck. It always listens.", "price": 1.0},
+	"headphones": {"name": "Headphones", "description": "Big comfy headphones resting on the desk.", "price": 1.5},
+	"poster": {"name": "Nimbus poster", "description": "A framed company poster for the wall.", "price": 2.0},
+	"clock": {"name": "Wall clock", "description": "Shows the real time. Ticks quietly.", "price": 2.5},
+	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 3.5},
 }
 
 ## Scoring per ticket type. The solve clock starts when you open the ticket.
 ##   five / four: solved within this many seconds = 5 / 4 stars.
-##   slower: the customer gives a random 1-3 stars.
+##   slower: the customer gives a random 2-3 stars.
+## Ticket clocks stop while a help note is on screen (help_showing).
 ##   xp_per_star: XP for each star. wrong: XP for a wrong final reply.
 ##   A Mid-confirmed ticket earns the normal amount; a direct reply earns DIRECT_REPLY_MULTIPLIER times it.
 const SCORING := {
-	"account": {"five": 30.0, "four": 60.0, "xp_per_star": 2, "wrong": -5},
-	"chart": {"five": 45.0, "four": 90.0, "xp_per_star": 3, "wrong": -6},
-	"flow": {"five": 90.0, "four": 150.0, "xp_per_star": 4, "wrong": -8},
+	"account": {"five": 60.0, "four": 100.0, "xp_per_star": 2, "wrong": -5},
+	"chart": {"five": 75.0, "four": 120.0, "xp_per_star": 3, "wrong": -6},
+	"flow": {"five": 120.0, "four": 180.0, "xp_per_star": 4, "wrong": -8},
 }
 
+var help_showing := false  # Set by the screen while a help note is shown: ticket clocks stop.
 var save_path := "user://save.json"  # Tests use a different file.
 const AUTOSAVE_EVERY := 30.0
 
@@ -82,6 +89,8 @@ func _process(delta: float) -> void:
 	next_ticket_in -= delta
 	if next_ticket_in <= 0.0:
 		spawn_ticket()
+	if help_showing:
+		return  # Reading help doesn't count against the player.
 	for t in tickets:
 		if not t.is_open():
 			continue
@@ -344,7 +353,7 @@ func _close_solved(t, mult: float) -> void:
 	elif t.elapsed <= rules["four"]:
 		t.stars = 4
 	else:
-		t.stars = randi_range(1, 3)
+		t.stars = randi_range(2, 3)
 	if t.auto_reply_missed:
 		mult *= MISSED_AUTO_REPLY_FACTOR
 	t.xp_result = roundi(t.stars * rules["xp_per_star"] * mult)

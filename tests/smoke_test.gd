@@ -52,9 +52,9 @@ func _ready() -> void:
 	Game.send_auto_reply(t2)
 	Game.mark_opened(t2)
 	Game.create_account(t2.first_name, t2.last_name, t2.expected_email().get_slice("@", 0), t2.department)
-	t2.elapsed = 45.0
+	t2.elapsed = 80.0
 	Game.reply_to_customer(t2)
-	_check(t2.stars == 4, "45 s = 4 stars")
+	_check(t2.stars == 4, "80 s = 4 stars")
 	var t3 = Game.spawn_ticket("account")
 	t3.first_name = "Slow"
 	t3.last_name = "Poke"
@@ -63,7 +63,7 @@ func _ready() -> void:
 	Game.create_account("Slow", "Poke", "slow.poke", t3.department)
 	t3.elapsed = 200.0
 	Game.reply_to_customer(t3)
-	_check(t3.stars >= 1 and t3.stars <= 3, "slow = 1-3 stars")
+	_check(t3.stars >= 2 and t3.stars <= 3, "slow = 2-3 stars")
 
 	# 3. Wrong reply fails and costs XP.
 	var t4 = Game.spawn_ticket("account")
@@ -212,6 +212,36 @@ func _ready() -> void:
 	screen.close_app("market")
 	screen.close_app("charts")
 	_check(not screen.open_apps.has("charts") and screen.desktop.visible, "closing an app")
+
+	# Tray: quick settings popup with music and fullscreen.
+	screen.toggle_tray(true)
+	_check(screen.tray.visible and screen.music_btn.is_visible_in_tree(), "tray opens with the music controls")
+	var was_muted: bool = Music.muted
+	screen.music_btn.pressed.emit()
+	_check(Music.muted != was_muted, "music on/off from the tray")
+	screen.music_btn.pressed.emit()
+	screen.toggle_tray(false)
+	_check(not screen.tray.visible, "tray closes")
+	_check(Game.AUTO_REPLY_LIMIT == 30.0 and Music.DEFAULT_VOLUME <= 0.2, "30 s auto-reply, quiet default music")
+	# Ticket clocks stop while help is on screen.
+	var ht0 = Game.spawn_ticket("account")
+	Game.mark_opened(ht0)
+	Game.running = true
+	Game.help_showing = true
+	Game._process(5.0)
+	_check(ht0.elapsed == 0.0, "clock stops during help")
+	Game.help_showing = false
+	Game._process(5.0)
+	Game.running = false
+	_check(ht0.elapsed > 4.0, "clock runs again after help")
+	Game.tickets.erase(ht0)
+	# Every Market item can be drawn and has a spot on the desk.
+	var DeskItems = load("res://scripts/desk_items.gd")
+	_check(Game.MARKET_ITEMS.size() >= 6, "at least 6 market items")
+	for item_id in Game.MARKET_ITEMS:
+		var view = DeskItems.make_view(item_id)
+		_check(view != null and DeskItems.SPOTS.has(item_id), "%s has a picture and a desk spot" % item_id)
+		view.free()
 
 	# 10. Flow tickets: every scenario can be solved, and a wrong flow is caught.
 	var flow_app = screen.flows

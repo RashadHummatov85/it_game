@@ -49,6 +49,10 @@ var _task_row: HBoxContainer
 var _task_buttons := {}  # id -> Button
 var _money_label: Label
 var music_btn: Button
+var tray: PanelContainer  # Quick settings popup (music, fullscreen).
+var tray_btn: Button
+var fullscreen_btn: Button
+var _tray_catcher: Control
 var volume_slider: HSlider
 var _music: Node
 var mid_bubble: PanelContainer
@@ -90,6 +94,7 @@ func _ready() -> void:
 	helpdesk.open_app_requested.connect(open_app)
 
 	_build_taskbar()
+	_build_tray()
 	_build_toast()
 	_build_mid_bubble()
 	_build_switcher()
@@ -99,6 +104,8 @@ func _ready() -> void:
 		if not Game.seen_tutorials.has(id):
 			Game.seen_tutorials.append(id))
 	add_child(tutorial)
+	# Ticket clocks stop while you read a help note.
+	tutorial.visibility_changed.connect(func(): Game.help_showing = tutorial.visible)
 	helpdesk.ticket_opened.connect(_on_ticket_opened)
 	show_desktop()
 
@@ -225,6 +232,10 @@ func _input(event: InputEvent) -> void:
 		cycle_apps(-1 if k.shift_pressed else 1)
 		get_viewport().set_input_as_handled()
 		return
+	if k.keycode == KEY_ESCAPE and tray.visible:
+		toggle_tray(false)
+		get_viewport().set_input_as_handled()
+		return
 	if k.keycode == KEY_ESCAPE and current_app != "":
 		show_desktop()
 		get_viewport().set_input_as_handled()
@@ -334,7 +345,7 @@ func _on_ticket_opened(t) -> void:
 func help_steps(kind: String) -> Array:
 	var hd = helpdesk
 	var first: Array = [
-		{"text": "New tickets get an orange [b]Auto-reply[/b] button here. Press it within [b]10 seconds[/b] of the ticket arriving, or you get only half the XP.",
+		{"text": "New tickets get an orange [b]Auto-reply[/b] button here. Press it within [b]30 seconds[/b] of the ticket arriving, or you get only half the XP.",
 			"target": func(): return hd._rows.get_parent().get_parent(), "app": "helpdesk"},
 		{"text": "Read what the customer needs here.", "target": func(): return hd._conversation, "app": "helpdesk"},
 	]
@@ -460,28 +471,102 @@ func _build_taskbar() -> void:
 	row.add_child(xp_bar)
 	_money_label = UI.label("", 14, Color("#81c995"))
 	row.add_child(_money_label)
-	music_btn = Button.new()
-	music_btn.focus_mode = FOCUS_NONE
-	music_btn.tooltip_text = "Music on/off"
-	music_btn.add_theme_font_size_override("font_size", 13)
-	music_btn.add_theme_stylebox_override("normal", UI.box(Color("#303134"), 4, Color.TRANSPARENT, 0, 3))
-	music_btn.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
-	music_btn.add_theme_stylebox_override("pressed", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
-	music_btn.pressed.connect(func(): if _music: _music.toggle_mute())
-	row.add_child(music_btn)
-	volume_slider = HSlider.new()
-	volume_slider.custom_minimum_size = Vector2(60, 0)
-	volume_slider.size_flags_vertical = SIZE_SHRINK_CENTER
-	volume_slider.min_value = 0.0
-	volume_slider.max_value = 1.0
-	volume_slider.step = 0.05
-	volume_slider.focus_mode = FOCUS_NONE
-	volume_slider.tooltip_text = "Music volume"
-	volume_slider.value_changed.connect(func(v): if _music: _music.set_volume(v))
-	row.add_child(volume_slider)
+	# Windows-style tray: a small ^ button that opens quick settings (music, fullscreen).
+	tray_btn = Button.new()
+	tray_btn.text = "^"
+	tray_btn.tooltip_text = "Quick settings: music and more"
+	tray_btn.focus_mode = FOCUS_NONE
+	tray_btn.custom_minimum_size = Vector2(30, 0)
+	tray_btn.add_theme_font_size_override("font_size", 15)
+	tray_btn.add_theme_color_override("font_color", Color("#e8eaed"))
+	tray_btn.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 3))
+	tray_btn.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	tray_btn.add_theme_stylebox_override("pressed", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	tray_btn.pressed.connect(func(): toggle_tray(not tray.visible))
+	row.add_child(tray_btn)
 	_clock_label = UI.label("", 13, Color("#e8eaed"))
 	row.add_child(_clock_label)
 	row.add_child(UI.label(" ", 13))
+
+
+func _build_tray() -> void:
+	# Click anywhere else to close the tray.
+	_tray_catcher = Control.new()
+	_tray_catcher.set_anchors_preset(PRESET_FULL_RECT)
+	_tray_catcher.visible = false
+	_tray_catcher.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			toggle_tray(false))
+	add_child(_tray_catcher)
+
+	tray = PanelContainer.new()
+	tray.visible = false
+	tray.add_theme_stylebox_override("panel", UI.box(Color("#2b2d31"), 8, Color("#5f6368"), 1, 12))
+	tray.custom_minimum_size = Vector2(250, 0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	tray.add_child(v)
+	v.add_child(UI.label("Quick settings", 14, Color("#e8eaed")))
+
+	var mrow := HBoxContainer.new()
+	mrow.add_theme_constant_override("separation", 8)
+	music_btn = _tray_toggle()
+	music_btn.tooltip_text = "Music on/off"
+	music_btn.pressed.connect(func(): if _music: _music.toggle_mute())
+	mrow.add_child(music_btn)
+	volume_slider = HSlider.new()
+	volume_slider.size_flags_horizontal = SIZE_EXPAND_FILL
+	volume_slider.size_flags_vertical = SIZE_SHRINK_CENTER
+	volume_slider.min_value = 0.0
+	volume_slider.max_value = 1.0
+	volume_slider.step = 0.02
+	volume_slider.focus_mode = FOCUS_NONE
+	volume_slider.tooltip_text = "Music volume"
+	volume_slider.value_changed.connect(func(x): if _music: _music.set_volume(x))
+	mrow.add_child(volume_slider)
+	v.add_child(mrow)
+
+	fullscreen_btn = _tray_toggle()
+	fullscreen_btn.pressed.connect(func():
+		Settings.set_fullscreen(not Settings.fullscreen)
+		_refresh_tray())
+	v.add_child(fullscreen_btn)
+
+	var tips := UI.label("Tip: Ctrl+Tab switches apps, F1-F5 open them.", 11, Color("#9aa0a6"))
+	v.add_child(tips)
+	add_child(tray)
+
+
+func _tray_toggle() -> Button:
+	var b := Button.new()
+	b.focus_mode = FOCUS_NONE
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", 13)
+	b.add_theme_color_override("font_color", Color("#e8eaed"))
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_stylebox_override("normal", UI.box(Color("#3c4043"), 6, Color.TRANSPARENT, 0, 6))
+	b.add_theme_stylebox_override("hover", UI.box(Color("#4a4e54"), 6, Color.TRANSPARENT, 0, 6))
+	b.add_theme_stylebox_override("pressed", UI.box(Color("#4a4e54"), 6, Color.TRANSPARENT, 0, 6))
+	return b
+
+
+## Opens or closes the tray popup above the ^ button.
+func toggle_tray(open: bool) -> void:
+	tray.visible = open
+	_tray_catcher.visible = open
+	tray_btn.text = "v" if open else "^"
+	if open:
+		_refresh_tray()
+		tray.reset_size()
+		tray.position = Vector2(size.x - tray.size.x - 8, size.y - TASKBAR_H - tray.size.y - 6)
+		move_child(_tray_catcher, -1)
+		move_child(tray, -1)
+
+
+func _refresh_tray() -> void:
+	if fullscreen_btn != null:
+		fullscreen_btn.text = "⛶  Fullscreen: " + ("On" if Settings.fullscreen else "Off")
+	_refresh_music_ui()
 
 
 func _build_toast() -> void:
@@ -509,7 +594,9 @@ func _refresh_taskbar() -> void:
 		var b := TaskButton.new()
 		b.app_id = id
 		b.screen = self
-		b.tooltip_text = "Click to show or hide. Drag left or right to change the order."
+		b.tooltip_text = info["name"] + "\nClick to show or hide. Drag left or right to change the order."
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.text = info["name"]
 		if id == "helpdesk" and open > 0:
 			b.text += " (%d)" % open
@@ -521,6 +608,9 @@ func _refresh_taskbar() -> void:
 		b.add_theme_stylebox_override("pressed", UI.box(Color("#174ea6"), 4, Color.TRANSPARENT, 0, 3))
 		b.pressed.connect(func(): minimize_app(id) if current_app == id else open_app(id))
 		_task_row.add_child(b)
+		# Long names are shortened ("Workspace A…") so the taskbar never pushes the tray off screen.
+		var w: float = b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16
+		b.custom_minimum_size.x = minf(w, 112.0)
 		_task_buttons[id] = b
 	_icons["helpdesk"].set_badge(open)
 	_money_label.text = "  " + Game.format_money(Game.money_cents) + "  "
@@ -560,8 +650,8 @@ func _refresh_music_ui() -> void:
 	if _music == null:
 		return
 	volume_slider.set_value_no_signal(_music.volume)
-	music_btn.text = "Music: off" if _music.muted else "Music"
-	music_btn.modulate = Color(1, 1, 1, 0.55) if _music.muted else Color.WHITE
+	music_btn.text = "♪  Music: Off" if _music.muted else "♪  Music: On"
+	music_btn.modulate = Color(1, 1, 1, 0.6) if _music.muted else Color.WHITE
 
 
 func show_mid_message(text: String) -> void:

@@ -36,18 +36,18 @@ func _ready() -> void:
 	margin.add_child(v)
 	v.add_child(UI.label("You earn %s for every minute you play. Things you buy appear on your desk (click them there to put them away)." % Game.format_money(Game.CENTS_PER_MINUTE), 13, UI.TEXT_MUTED))
 
-	var grid := HBoxContainer.new()
-	grid.add_theme_constant_override("separation", 12)
-	v.add_child(grid)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	scroll.add_child(grid)
 	for item_id in Game.MARKET_ITEMS:
 		grid.add_child(_item_card(item_id))
-	var soon := UI.card()
-	soon.custom_minimum_size = Vector2(210, 250)
-	var soon_label := UI.label("More accessories\ncoming soon...", 14, UI.TEXT_MUTED)
-	soon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	soon_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	soon.add_child(soon_label)
-	grid.add_child(soon)
 
 	_status = UI.label("", 13)
 	v.add_child(_status)
@@ -60,21 +60,29 @@ func _ready() -> void:
 func _item_card(item_id: String) -> Control:
 	var item: Dictionary = Game.MARKET_ITEMS[item_id]
 	var card := UI.card()
-	card.custom_minimum_size = Vector2(210, 0)
+	card.custom_minimum_size = Vector2(200, 0)
+	card.size_flags_horizontal = SIZE_EXPAND_FILL
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	card.add_child(v)
 	# The picture is the same drawing that goes on the desk, on a little wooden shelf.
 	var pic_bg := PanelContainer.new()
 	pic_bg.add_theme_stylebox_override("panel", UI.box(Color("#8a5d36"), 6, Color.TRANSPARENT, 0, 2))
+	pic_bg.custom_minimum_size = Vector2(0, 104)
 	var pic := DeskItems.make_view(item_id)
 	pic.mouse_filter = MOUSE_FILTER_IGNORE
+	# Shrink big pictures (shelf, poster) so every card's picture fits the same box.
+	var base: Vector2 = pic.custom_minimum_size if pic.custom_minimum_size != Vector2.ZERO else pic.BASE_SIZE
+	pic.art_scale = minf(1.0, minf(170.0 / base.x, 96.0 / base.y))
+	pic.custom_minimum_size = base * pic.art_scale
+	pic.size_flags_horizontal = SIZE_SHRINK_CENTER
+	pic.size_flags_vertical = SIZE_SHRINK_CENTER
 	pic_bg.add_child(pic)
 	v.add_child(pic_bg)
 	v.add_child(UI.label(item["name"], 16))
 	var d := UI.label(item["description"], 12, UI.TEXT_MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	d.custom_minimum_size = Vector2(180, 0)
+	d.custom_minimum_size = Vector2(170, 34)
 	v.add_child(d)
 	var b := UI.button("")
 	b.pressed.connect(func(): _on_item_button(item_id))

@@ -182,13 +182,13 @@ func _build_rules_box() -> void:
 	var f: Dictionary = Game.SCORING["flow"]
 	text.text = (
 		"A new ticket shows an [b]Auto-reply[/b] button in the queue. Press it within [b]%d seconds[/b], or that ticket's XP is halved.\n"
-		+ "Your solve time starts when you [b]open[/b] the ticket.\n\n"
+		+ "Your solve time starts when you [b]open[/b] the ticket (it stops while a help note is shown).\n\n"
 		+ "[b]Account request[/b] (Workspace Admin)\n"
-		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
+		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (2 or 3 stars)\n  %d XP per star\n\n"
 		+ "[b]Chart request[/b] (Charts)\n"
-		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
+		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (2 or 3 stars)\n  %d XP per star\n\n"
 		+ "[b]Data flow request[/b] (Flow Studio)\n"
-		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (1 to 3 stars)\n  %d XP per star\n\n"
+		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (2 or 3 stars)\n  %d XP per star\n\n"
 		+ "[b]Ask Mid to review[/b]: safe. If it's right, Farid sends it and you get the normal XP. If not, he tells you what to fix.\n"
 		+ "[b]Reply to customer[/b] yourself: risky. Right = [b]%sx XP[/b]. Wrong = the ticket fails and you lose %sx XP.\n\n"
 		+ "You also earn %s for every minute you play. Spend it in the [b]Market[/b].\n\n"
