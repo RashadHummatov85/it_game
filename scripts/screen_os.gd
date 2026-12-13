@@ -48,6 +48,13 @@ var _app_nodes := {}  # id -> app Control
 var _icons := {}  # id -> DesktopIcon
 var _task_row: Control  # Taskbar buttons, placed by _layout_tasks (so they can slide).
 const TASK_GAP := 4.0
+const NOTIF_TIME := 5.0
+var notif: PanelContainer  # "New ticket" notification (bottom right).
+var notif_title: Label
+var notif_body: Label
+var _notif_tween: Tween
+var _ding: AudioStreamPlayer
+var _task_area: Control  # Space left for app buttons between Menu and the XP bar.
 var _drag_id := ""  # App whose taskbar button is being dragged.
 var _drag_grab := 0.0
 var _taskbar_dirty := false  # Something changed during a drag: rebuild the buttons after it.
@@ -238,7 +245,7 @@ func update_task_drag(mouse_x: float) -> void:
 	var b: Control = _task_buttons.get(_drag_id)
 	if b == null:
 		return
-	b.position.x = clampf(mouse_x - _drag_grab, -8.0, maxf(0.0, _task_row.custom_minimum_size.x - b.size.x) + 8.0)
+	b.position.x = clampf(mouse_x - _drag_grab, -8.0, maxf(0.0, float(_task_row.get_meta("used_w", 0.0)) - b.size.x) + 8.0)
 	# Where would the dragged button go? Count the other buttons whose middle is left of the
 	# mouse (using where they sit now), so a neighbour slides over once you pass its middle.
 	var center := mouse_x
@@ -286,10 +293,20 @@ func _layout_tasks(animate: bool) -> void:
 		return
 	var x := 0.0
 	var h := _task_row.size.y
+	# Shrink every button the same amount when they don't all fit (like Windows).
+	var natural := 0.0
+	var count := 0
+	for id in open_apps:
+		if _task_buttons.has(id):
+			natural += _task_buttons[id].get_meta("natural_w", 100.0) + TASK_GAP
+			count += 1
+	var room := _task_area.size.x if _task_area != null else natural
+	var factor := 1.0 if natural <= room or natural <= 0.0 else room / natural
 	for id in open_apps:
 		var b: Control = _task_buttons.get(id)
 		if b == null:
 			continue
+		b.custom_minimum_size.x = maxf(36.0, float(b.get_meta("natural_w", 100.0)) * factor)
 		b.size = Vector2(b.custom_minimum_size.x, h)
 		b.set_meta("slot_x", x)
 		if id != _drag_id:
@@ -305,7 +322,7 @@ func _layout_tasks(animate: bool) -> void:
 			else:
 				b.position = target
 		x += b.size.x + TASK_GAP
-	_task_row.custom_minimum_size.x = maxf(0.0, x - TASK_GAP)
+	_task_row.set_meta("used_w", maxf(0.0, x - TASK_GAP))
 
 
 ## Ctrl+Tab style switching between open apps (and the desktop).
@@ -555,14 +572,18 @@ func _build_taskbar() -> void:
 	menu.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
 	menu.pressed.connect(func(): menu_requested.emit())
 	row.add_child(menu)
+	# App buttons live in an area that takes whatever space is left, so the right side
+	# (XP, money, shift, ^, clock) is never pushed off screen. Buttons shrink to fit.
+	_task_area = Control.new()
+	_task_area.size_flags_horizontal = SIZE_EXPAND_FILL
+	_task_area.clip_contents = true
+	_task_area.mouse_filter = MOUSE_FILTER_IGNORE
+	_task_area.resized.connect(func(): _layout_tasks(false))
+	row.add_child(_task_area)
 	_task_row = Control.new()
 	_task_row.mouse_filter = MOUSE_FILTER_IGNORE
-	_task_row.resized.connect(func(): _layout_tasks(false))
-	row.add_child(_task_row)
-
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
-	row.add_child(spacer)
+	_task_row.set_anchors_preset(PRESET_FULL_RECT)
+	_task_area.add_child(_task_row)
 
 	xp_bar = XpBar.new()
 	xp_bar.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -731,6 +752,7 @@ func _refresh_taskbar() -> void:
 		# Long names are shortened ("Workspace A…") so the taskbar never pushes the tray off screen.
 		var w: float = b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16
 		b.custom_minimum_size.x = minf(w, 112.0)
+		b.set_meta("natural_w", b.custom_minimum_size.x)
 		_task_buttons[id] = b
 	_layout_tasks(false)
 
@@ -768,7 +790,102 @@ func _on_xp_changed(_xp: int, delta: int) -> void:
 
 func _on_ticket_added(t) -> void:
 	_refresh_taskbar()
-	toast("New ticket #%d from %s" % [t.id, t.requester()])
+	notify_ticket(t)
+
+
+# ------------------------------------------------------------------ new-ticket notification
+
+## Windows-style notification at the bottom right with a short "ding". Click it to open the Helpdesk.
+func notify_ticket(t) -> void:
+	if notif == null:
+		_build_notification()
+	notif_title.text = "New ticket #%d" % t.id
+	notif_body.text = "%s\n%s" % [t.requester(), t.subject()]
+	notif.reset_size()
+	var shown := Vector2(size.x - notif.size.x - 10, size.y - TASKBAR_H - notif.size.y - 10)
+	move_child(notif, -1)
+	notif.visible = true
+	notif.modulate.a = 1.0
+	if _notif_tween != null and _notif_tween.is_valid():
+		_notif_tween.kill()
+	notif.position = shown + Vector2(notif.size.x + 20, 0)
+	_notif_tween = create_tween()
+	_notif_tween.tween_property(notif, "position", shown, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_notif_tween.tween_interval(NOTIF_TIME)
+	_notif_tween.tween_property(notif, "modulate:a", 0.0, 0.4)
+	_notif_tween.tween_callback(func(): notif.visible = false)
+	if _ding != null and is_inside_tree():
+		_ding.play()
+
+
+func _build_notification() -> void:
+	notif = PanelContainer.new()
+	notif.visible = false
+	notif.custom_minimum_size = Vector2(300, 0)
+	notif.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	notif.tooltip_text = "Open the Helpdesk"
+	notif.add_theme_stylebox_override("panel", UI.box(Color("#2b2d31"), 8, Color("#5f6368"), 1, 10))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	notif.add_child(row)
+	var icon := PanelContainer.new()
+	icon.custom_minimum_size = Vector2(36, 36)
+	icon.size_flags_vertical = SIZE_SHRINK_BEGIN
+	icon.mouse_filter = MOUSE_FILTER_IGNORE
+	icon.add_theme_stylebox_override("panel", UI.box(UI.BLUE, 8, Color.TRANSPARENT, 0, 0))
+	var glyph := UI.label("?", 18, Color.WHITE)
+	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	icon.add_child(glyph)
+	row.add_child(icon)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 1)
+	v.mouse_filter = MOUSE_FILTER_IGNORE
+	v.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(v)
+	v.add_child(UI.label("Helpdesk  ·  now", 11, Color("#9aa0a6")))
+	notif_title = UI.label("", 14, Color.WHITE)
+	v.add_child(notif_title)
+	notif_body = UI.label("", 12, Color("#c4c7c5"))
+	notif_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notif_body.custom_minimum_size = Vector2(230, 0)
+	v.add_child(notif_body)
+	for c in [glyph, notif_title, notif_body]:
+		c.mouse_filter = MOUSE_FILTER_IGNORE
+	notif.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			notif.visible = false
+			open_app("helpdesk"))
+	add_child(notif)
+
+	_ding = AudioStreamPlayer.new()
+	_ding.stream = _make_ding()
+	_ding.volume_db = -12.0
+	add_child(_ding)
+
+
+## A soft two-note chime, made in code (no sound file needed).
+static func _make_ding() -> AudioStreamWAV:
+	var rate := 22050
+	var notes := [[880.0, 0.0], [1318.5, 0.11]]
+	var length := int(rate * 0.55)
+	var data := PackedByteArray()
+	data.resize(length * 2)
+	for i in length:
+		var t := float(i) / rate
+		var v := 0.0
+		for n in notes:
+			var dt: float = t - n[1]
+			if dt >= 0.0:
+				v += sin(TAU * n[0] * dt) * exp(-dt * 7.0) * minf(1.0, dt * 400.0)
+		data.encode_s16(i * 2, int(clampf(v * 0.4, -1.0, 1.0) * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = data
+	return w
 
 
 func set_music(music: Node) -> void:

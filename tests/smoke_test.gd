@@ -31,6 +31,13 @@ func _ready() -> void:
 	_check(Game.on_shift() and screen.shift_status_btn.text.contains("On shift"), "Start shift")
 	Game._process(6.0)
 	_check(Game.tickets.size() == 1, "first ticket comes soon after starting")
+	_check(screen.notif != null and screen.notif.visible and screen.notif_title.text.contains("New ticket"), "new-ticket notification shows")
+	screen.show_desktop()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	screen.notif.gui_input.emit(click)
+	_check(screen.current_app == "helpdesk" and not screen.notif.visible, "clicking the notification opens the Helpdesk")
 	var st = Game.tickets[0]
 	Game.mark_opened(st)
 	hd.shift_btn.pressed.emit()
@@ -283,6 +290,17 @@ func _ready() -> void:
 	_check(screen.current_app == "market", "click after a drag ignored")
 	Settings.taskbar_order.assign(saved_order)
 	Settings.save_settings()
+	# Many open apps: the right side of the taskbar stays on screen, buttons shrink.
+	for info in screen.APPS:
+		screen.open_app(info["id"])
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var clock_r: Rect2 = screen._clock_label.get_global_rect()
+	_check(clock_r.end.x <= screen.get_global_rect().end.x + 1.0 and clock_r.size.x > 0, "clock stays visible with all apps open")
+	var last_b = screen._task_buttons[screen.open_apps[-1]]
+	_check(last_b.get_global_rect().end.x <= screen.xp_bar.get_global_rect().position.x + 1.0, "app buttons don't run under the XP bar")
+	for id in ["helpdesk", "admin", "flows"]:
+		screen.close_app(id)
 	screen.close_app("market")
 	screen.close_app("charts")
 	_check(not screen.open_apps.has("charts") and screen.desktop.visible, "closing an app")
