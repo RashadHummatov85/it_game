@@ -65,7 +65,7 @@ func _ready() -> void:
 	keys.add_theme_color_override("font_color", Style.MUTED)
 	keys.text = (
 		"Mouse: click desktop icons, buttons and tickets; drag blocks in Flow Studio\n"
-		+ "F1-F5: open Helpdesk / Admin / Charts / Flow Studio / Market\n"
+		+ "F1-F6: open Helpdesk / Admin / Charts / Flow Studio / Market / Email\n"
 		+ "Ctrl+Tab (Ctrl+Shift+Tab): switch between open apps\n"
 		+ "Esc: close the app to the desktop; on the desktop, open this menu\n"
 		+ "F9: new ticket right away (testing)"

@@ -51,7 +51,7 @@ func _ready() -> void:
 	Game.reset()
 	Game.shift = Game.Shift.ON  # The rest of the test plays on shift.
 	Game.seen_tutorials.assign(["desktop", "account", "chart", "flow"])  # Help tested separately below.
-	var t = Game.spawn_ticket("account")
+	var t = Game.spawn_ticket("account", false)
 	_check(t.status == Ticket.Status.NEW, "new ticket is NEW")
 	var auto_btn: Button = hd.auto_reply_button_for(t)
 	_check(auto_btn != null and auto_btn.visible, "auto-reply button shows in the queue")
@@ -76,14 +76,14 @@ func _ready() -> void:
 	_check(Game.xp == 13, "direct reply: 5 stars x 2 XP x 1.25 = 13 (got %d)" % Game.xp)
 
 	# 2. 4 stars under a minute, 1-3 stars when slow.
-	var t2 = Game.spawn_ticket("account")
+	var t2 = Game.spawn_ticket("account", false)
 	Game.send_auto_reply(t2)
 	Game.mark_opened(t2)
 	Game.create_account(t2.first_name, t2.last_name, t2.expected_email().get_slice("@", 0), t2.department)
 	t2.elapsed = 80.0
 	Game.reply_to_customer(t2)
 	_check(t2.stars == 4, "80 s = 4 stars")
-	var t3 = Game.spawn_ticket("account")
+	var t3 = Game.spawn_ticket("account", false)
 	t3.first_name = "Slow"
 	t3.last_name = "Poke"
 	Game.send_auto_reply(t3)
@@ -94,7 +94,7 @@ func _ready() -> void:
 	_check(t3.stars >= 2 and t3.stars <= 3, "slow = 2-3 stars")
 
 	# 3. Wrong reply fails and costs XP.
-	var t4 = Game.spawn_ticket("account")
+	var t4 = Game.spawn_ticket("account", false)
 	t4.first_name = "No"
 	t4.last_name = "Account"
 	Game.send_auto_reply(t4)
@@ -121,7 +121,7 @@ func _ready() -> void:
 	hd.select_ticket(t5)
 	_check(hd._conversation.selection_enabled, "ticket text can be selected")
 	var shown_key: String = hd._shown_key
-	Game.tickets.erase(Game.spawn_ticket("account"))
+	Game.tickets.erase(Game.spawn_ticket("account", false))
 	_check(hd._shown_key == shown_key, "a new ticket doesn't redraw the open ticket's text")
 	charts_app.tag_edit.text = t5.chart_tag
 	charts_app.build_btn.pressed.emit()
@@ -156,7 +156,7 @@ func _ready() -> void:
 	_check(Game.save_chart("nosuch/HBO14OIL_IMPORT", "Bar", "Default") != "", "unknown source rejected")
 
 	# 6. Solve clock starts on open; missing the auto-reply halves the XP.
-	var t7 = Game.spawn_ticket("account")
+	var t7 = Game.spawn_ticket("account", false)
 	_check(Game.next_ticket_in == Game.TICKET_INTERVAL, "next ticket in 50 s")
 	Game.running = true
 	await get_tree().process_frame
@@ -199,7 +199,7 @@ func _ready() -> void:
 	market.buy_buttons["cat"].pressed.emit()
 	_check(Game.owned_items.has("cat") and is_zero_approx(Game.money_cents), "bought the cat")
 	# Solved tickets pay 1 cent per star.
-	var mt = Game.spawn_ticket("account")
+	var mt = Game.spawn_ticket("account", false)
 	Game.mark_opened(mt)
 	Game._close_solved(mt, 1.0)
 	_check(mt.stars >= 2 and is_equal_approx(Game.money_cents, mt.stars * Game.CENTS_PER_STAR), "a solved ticket pays a cent per star (%s)" % Game.money_cents)
@@ -303,6 +303,7 @@ func _ready() -> void:
 		screen.close_app(id)
 	screen.close_app("market")
 	screen.close_app("charts")
+	screen.close_app("email")
 	_check(not screen.open_apps.has("charts") and screen.desktop.visible, "closing an app")
 
 	# Tray: quick settings popup with the music player and fullscreen.
@@ -316,7 +317,7 @@ func _ready() -> void:
 	_check(not screen.tray.visible, "tray closes")
 	_check(Game.AUTO_REPLY_LIMIT == 30.0 and Music.DEFAULT_VOLUME <= 0.2, "30 s auto-reply, quiet default volume")
 	# Ticket clocks stop while help is on screen.
-	var ht0 = Game.spawn_ticket("account")
+	var ht0 = Game.spawn_ticket("account", false)
 	Game.mark_opened(ht0)
 	Game.running = true
 	Game.help_showing = true
@@ -421,7 +422,7 @@ func _ready() -> void:
 	Game.running = true
 	main.pause_menu.open()
 	_check(get_tree().paused and main.pause_menu.visible, "pause menu pauses the game")
-	Game.spawn_ticket("account")
+	Game.spawn_ticket("account", false)
 	var paused_t = Game.tickets[-1]
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -473,6 +474,30 @@ func _ready() -> void:
 	Game.xp = 0
 	Game._add_xp(-5)
 	_check(Game.xp == 0, "xp clamps at zero")
+
+	# 9. Email: phishing report rewards, clicking costs, impostor tickets.
+	Game.xp = 50
+	Game.money_cents = 10.0
+	var ph: Dictionary = Game.spawn_email("phish")
+	_check(Game.unread_email_count() > 0 and screen._icons.has("email"), "phishing email arrives")
+	Game.report_email(ph)
+	_check(ph["state"] == "reported" and Game.xp == 50 + Game.PHISH_REPORT_XP, "reporting phishing gives XP")
+	var ph2: Dictionary = Game.spawn_email("phish")
+	Game.click_email_button(ph2)
+	_check(ph2["state"] == "clicked" and Game.xp < 50 + Game.PHISH_REPORT_XP, "clicking phishing costs XP")
+	var wk: Dictionary = Game.spawn_email("work")
+	var xp_before := Game.xp
+	Game.report_email(wk)
+	_check(Game.xp < xp_before, "reporting a real email is a false alarm")
+	screen.open_app("email")
+	screen.email.select_email(wk)
+	_check(screen.email.is_visible_in_tree(), "email app opens")
+	screen.close_app("email")
+	var imp = Game.spawn_ticket("account", true)
+	_check(imp.impostor and not imp.sender.ends_with("@nimbus-corp.com"), "impostor ticket has a fake sender")
+	_check(Game.report_suspicious(imp) and imp.status == Ticket.Status.REPORTED, "reporting an impostor works")
+	var real = Game.spawn_ticket("account", false)
+	_check(not Game.report_suspicious(real) and real.is_open(), "reporting a real request is a false alarm")
 
 	print("SMOKE TEST: %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	get_tree().quit(1 if _fails > 0 else 0)

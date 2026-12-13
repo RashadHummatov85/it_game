@@ -1,4 +1,4 @@
-## Draws the room, desk, monitor frame, keyboard, mug and the little cactus.
+## Draws the room (with an office window), desk, monitor frame, keyboard, mug and the little cactus.
 ## Everything is simple shapes drawn in code, so there are no image files yet.
 extends Control
 
@@ -33,15 +33,77 @@ func _draw_room() -> void:
 		var y0 := DESK_TOP * i / steps
 		var y1 := DESK_TOP * (i + 1) / steps
 		draw_rect(Rect2(0, y0, size.x, y1 - y0 + 1), top.lerp(bottom, float(i) / steps))
-	# A sticky-note board on the wall behind the monitor's left side.
-	draw_rect(Rect2(40, 90, 110, 150), Color("#8a6a45"))
-	draw_rect(Rect2(46, 96, 98, 138), Color("#c9a77a"))
-	var notes := [Color("#fff475"), Color("#ccff90"), Color("#a7ffeb"), Color("#fbbc04")]
-	for i in 4:
-		var p := Vector2(54 + (i % 2) * 46, 104 + (i / 2) * 64)
-		draw_rect(Rect2(p, Vector2(38, 38)), notes[i])
-		draw_line(p + Vector2(6, 12), p + Vector2(30, 12), Color(0, 0, 0, 0.35), 2)
-		draw_line(p + Vector2(6, 22), p + Vector2(24, 22), Color(0, 0, 0, 0.35), 2)
+	_draw_office_window(Rect2(24, 56, 138, 196))
+
+
+## Sky colours through the day: [hour, top colour, bottom colour].
+const SKY := [
+	[0.0, Color("#070d1f"), Color("#16234a")],
+	[5.0, Color("#0d1533"), Color("#2b2a5c")],
+	[6.5, Color("#5a4b8c"), Color("#f4a261")],
+	[8.0, Color("#5aa9e6"), Color("#bfe3ff")],
+	[16.5, Color("#4f9fe0"), Color("#cde8ff")],
+	[19.0, Color("#6b3f7a"), Color("#f08a5d")],
+	[21.0, Color("#0d1533"), Color("#2b2a5c")],
+	[24.0, Color("#070d1f"), Color("#16234a")],
+]
+
+
+## The office window: the sky follows your computer's clock (day, sunset, night with city lights).
+func _draw_office_window(r: Rect2) -> void:
+	var now := Time.get_time_dict_from_system()
+	var h: float = now["hour"] + now["minute"] / 60.0
+	var top: Color = SKY[0][1]
+	var bottom: Color = SKY[0][2]
+	for i in SKY.size() - 1:
+		if h >= SKY[i][0] and h < SKY[i + 1][0]:
+			var f: float = (h - SKY[i][0]) / (SKY[i + 1][0] - SKY[i][0])
+			top = SKY[i][1].lerp(SKY[i + 1][1], f)
+			bottom = SKY[i][2].lerp(SKY[i + 1][2], f)
+	var glass := r.grow(-8)
+	draw_polygon(PackedVector2Array([glass.position, Vector2(glass.end.x, glass.position.y), glass.end, Vector2(glass.position.x, glass.end.y)]),
+		PackedColorArray([top, top, bottom, bottom]))
+	var night := h < 6.0 or h >= 20.0
+	if night:
+		for i in 14:  # Stars
+			var p := glass.position + Vector2(fmod(i * 37.3, glass.size.x), fmod(i * 23.7, glass.size.y * 0.55))
+			draw_circle(p, 0.9 + 0.6 * absf(sin(_t * 1.5 + i)), Color(1, 1, 1, 0.8))
+		draw_circle(glass.position + Vector2(glass.size.x * 0.72, 30), 11, Color("#f5f3ce"))
+		draw_circle(glass.position + Vector2(glass.size.x * 0.72 + 5, 27), 9, top)
+	elif h >= 7.0 and h < 18.0:
+		var sun_x: float = lerpf(glass.position.x + 10, glass.end.x - 10, (h - 7.0) / 11.0)
+		draw_circle(Vector2(sun_x, glass.position.y + 30), 13, Color("#ffe07a"))
+		for c in 2:  # Drifting clouds
+			var cx: float = glass.position.x + fmod(_t * (6.0 + c * 3.0) + c * 70.0, glass.size.x + 60.0) - 30.0
+			var cy: float = glass.position.y + 55 + c * 28
+			for k in 3:
+				draw_circle(Vector2(cx + k * 11, cy - (4 if k == 1 else 0)), 9, Color(1, 1, 1, 0.85))
+	else:
+		draw_circle(Vector2(glass.position.x + glass.size.x * 0.3, glass.end.y - 52), 15, Color("#ffb36b"))
+	# City skyline, with lit windows in the evening and at night.
+	var widths := [22, 16, 28, 18, 24, 20]
+	var heights := [60, 88, 46, 72, 104, 56]
+	var x := glass.position.x
+	var city := Color("#1a2238") if night else Color("#3c4a66")
+	for i in widths.size():
+		var bh: float = heights[i]
+		var br := Rect2(x, glass.end.y - bh, widths[i], bh)
+		if br.end.x > glass.end.x:
+			br.size.x = glass.end.x - br.position.x
+		draw_rect(br, city)
+		if night or h >= 18.0:
+			for wy in range(int(br.position.y) + 6, int(br.end.y) - 4, 9):
+				for wx in range(int(br.position.x) + 4, int(br.end.x) - 3, 7):
+					if (wx * 7 + wy * 13 + i) % 5 < 2:
+						draw_rect(Rect2(wx, wy, 3, 4), Color("#ffd98a"))
+		x += widths[i] + 2
+	# Frame, cross bars and sill.
+	var frame := Color("#e6e1d6")
+	draw_rect(r, frame, false, 8.0)
+	draw_line(Vector2(r.get_center().x, glass.position.y), Vector2(r.get_center().x, glass.end.y), frame, 5.0)
+	draw_line(Vector2(glass.position.x, r.get_center().y - 10), Vector2(glass.end.x, r.get_center().y - 10), frame, 5.0)
+	draw_rect(Rect2(r.position.x - 8, r.end.y - 2, r.size.x + 16, 10), Color("#d4cec0"))
+	draw_rect(Rect2(r.position.x - 8, r.end.y + 8, r.size.x + 16, 3), Color(0, 0, 0, 0.2))
 
 
 func _draw_desk() -> void:

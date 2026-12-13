@@ -8,7 +8,7 @@ const WINDOW_SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 
 var fullscreen := false
 var window_size_index := 0
 ## Order of the app buttons on the in-game taskbar (the player can drag them around).
-var taskbar_order: Array[String] = ["helpdesk", "admin", "charts", "flows", "market"]
+var taskbar_order: Array[String] = ["helpdesk", "admin", "charts", "flows", "market", "email"]
 var _loading := false
 
 

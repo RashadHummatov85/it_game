@@ -2,7 +2,7 @@
 ## taskbar, quick app switching, toasts and the Mid chat bubble.
 ##
 ## Switching apps without Alt+Tab (which would leave the game):
-##   F1-F5        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market
+##   F1-F6        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market / Email
 ##   Ctrl+Tab     next open app (Ctrl+Shift+Tab: previous)
 ##   Esc          back to the desktop (on the desktop: pause menu)
 extends Control
@@ -17,6 +17,7 @@ const AdminApp = preload("res://scripts/apps/admin_app.gd")
 const ChartsApp = preload("res://scripts/apps/charts_app.gd")
 const FlowApp = preload("res://scripts/apps/flow_app.gd")
 const MarketApp = preload("res://scripts/apps/market_app.gd")
+const EmailApp = preload("res://scripts/apps/email_app.gd")
 const XpBar = preload("res://scripts/xp_bar.gd")
 const DesktopIcon = preload("res://scripts/desktop_icon.gd")
 const Tutorial = preload("res://scripts/ui/tutorial.gd")
@@ -29,6 +30,7 @@ const APPS := [
 	{"id": "charts", "name": "Charts", "key": KEY_F3, "color": Color("#188038"), "glyph": "%"},
 	{"id": "flows", "name": "Flow Studio", "key": KEY_F4, "color": Color("#e37400"), "glyph": ">"},
 	{"id": "market", "name": "Market", "key": KEY_F5, "color": Color("#a142f4"), "glyph": "$"},
+	{"id": "email", "name": "Email", "key": KEY_F6, "color": Color("#c5221f"), "glyph": "✉"},
 ]
 const MID_BUBBLE_TIME := 5.0
 const TASKBAR_H := 40.0
@@ -39,6 +41,7 @@ var admin: Control
 var charts: Control
 var flows: Control
 var market: Control
+var email: Control
 var xp_bar: Control
 var desktop: Control
 var current_app := ""  # "" = desktop
@@ -54,6 +57,10 @@ var notif: PanelContainer  # "New ticket" notification (bottom right).
 var notif_title: Label
 var notif_body: Label
 var _notif_tween: Tween
+var _notif_app := "helpdesk"
+var _notif_icon: PanelContainer
+var _notif_glyph: Label
+var _notif_head: Label
 var _ding: AudioStreamPlayer
 var screen2: Control = null  # The second monitor (set by the game scene when you own one).
 var on_screen2 := ""  # App whose window is on the second monitor ("" = none).
@@ -103,7 +110,8 @@ func _ready() -> void:
 	charts = ChartsApp.new()
 	flows = FlowApp.new()
 	market = MarketApp.new()
-	var nodes := [helpdesk, admin, charts, flows, market]
+	email = EmailApp.new()
+	var nodes := [helpdesk, admin, charts, flows, market, email]
 	for i in APPS.size():
 		var info: Dictionary = APPS[i]
 		_app_nodes[info["id"]] = nodes[i]
@@ -130,6 +138,9 @@ func _ready() -> void:
 	show_desktop()
 
 	Game.ticket_added.connect(_on_ticket_added)
+	Game.email_added.connect(_on_email_added)
+	Game.emails_changed.connect(_refresh_taskbar)
+	Game.incident.connect(func(text): toast("⚠ " + text, UI.RED))
 	Game.ticket_changed.connect(_on_ticket_changed)
 	Game.xp_changed.connect(_on_xp_changed)
 	Game.money_changed.connect(func(_c): _refresh_taskbar())
@@ -511,11 +522,11 @@ func _build_desktop(parent: Control) -> void:
 	var brand := UI.label("Nimbus Corp  ·  IT Support", 26, Color(1, 1, 1, 0.25))
 	brand.position = Vector2(590, 14)
 	desktop.add_child(brand)
-	var hint := UI.label("Click an icon to open an app.   F1-F5: open apps   Ctrl+Tab: switch   Esc: desktop", 12, Color(1, 1, 1, 0.7))
+	var hint := UI.label("Click an icon to open an app.   F1-F6: open apps   Ctrl+Tab: switch   Esc: desktop", 12, Color(1, 1, 1, 0.7))
 	hint.position = Vector2(16, 450)
 	desktop.add_child(hint)
 	var grid := GridContainer.new()
-	grid.columns = 1
+	grid.columns = 2
 	grid.position = Vector2(16, 14)
 	grid.add_theme_constant_override("v_separation", 6)
 	desktop.add_child(grid)
@@ -557,7 +568,7 @@ func help_steps(kind: String) -> Array:
 		{"text": "Read what the customer needs here.", "target": func(): return hd._conversation, "app": "helpdesk"},
 	]
 	var last: Array = [
-		{"text": "Done? Come back and choose:\n[b]Ask Mid to review[/b]: safe, normal XP.\n[b]Reply to customer[/b]: 1.25x XP, but wrong = you lose XP.",
+		{"text": "Done? Come back and choose:\n[b]Ask Mid[/b]: safe, normal XP.\n[b]Reply to customer[/b]: 1.25x XP, but wrong = you lose XP.",
 			"target": func(): return hd.reply_btn.get_parent(), "app": "helpdesk"},
 	]
 	var middle: Array = []
@@ -754,7 +765,7 @@ func _build_tray() -> void:
 		_refresh_tray())
 	v.add_child(fullscreen_btn)
 
-	var tips := UI.label("Tip: Ctrl+Tab switches apps, F1-F5 open them.", 11, Color("#9aa0a6"))
+	var tips := UI.label("Tip: Ctrl+Tab switches apps, F1-F6 open them.", 11, Color("#9aa0a6"))
 	v.add_child(tips)
 	add_child(tray)
 
@@ -809,6 +820,7 @@ func _refresh_taskbar() -> void:
 		return
 	var open := Game.open_ticket_count()
 	_icons["helpdesk"].set_badge(open)
+	_icons["email"].set_badge(Game.unread_email_count())
 	_money_label.text = "  " + Game.format_money(Game.money_cents) + "  "
 	if not _drag_id.is_empty():
 		_taskbar_dirty = true  # Don't pull the button out from under the mouse.
@@ -826,6 +838,8 @@ func _refresh_taskbar() -> void:
 		b.clip_text = true
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.text = info["name"]
+		if id == "email" and Game.unread_email_count() > 0:
+			b.text += " (%d)" % Game.unread_email_count()
 		if id == "helpdesk" and open > 0:
 			b.text += " (%d)" % open
 		b.focus_mode = FOCUS_NONE
@@ -893,10 +907,25 @@ func _on_ticket_added(t) -> void:
 
 ## Windows-style notification at the bottom right with a short "ding". Click it to open the Helpdesk.
 func notify_ticket(t) -> void:
+	notify("helpdesk", "New ticket #%d" % t.id, "%s\n%s" % [t.requester(), t.subject()])
+
+
+func _on_email_added(mail: Dictionary) -> void:
+	_refresh_taskbar()
+	notify("email", mail["subject"], "%s  <%s>" % [mail["from_name"], mail["from_addr"]])
+
+
+## Shows the notification for an app (click opens that app).
+func notify(app_id: String, title: String, body: String) -> void:
 	if notif == null:
 		_build_notification()
-	notif_title.text = "New ticket #%d" % t.id
-	notif_body.text = "%s\n%s" % [t.requester(), t.subject()]
+	var info := _app_info(app_id)
+	_notif_app = app_id
+	_notif_icon.add_theme_stylebox_override("panel", UI.box(info["color"], 8, Color.TRANSPARENT, 0, 0))
+	_notif_glyph.text = info["glyph"]
+	_notif_head.text = "%s  ·  now" % info["name"]
+	notif_title.text = title
+	notif_body.text = body
 	notif.reset_size()
 	var shown := Vector2(size.x - notif.size.x - 10, size.y - TASKBAR_H - notif.size.y - 10)
 	move_child(notif, -1)
@@ -919,18 +948,20 @@ func _build_notification() -> void:
 	notif.visible = false
 	notif.custom_minimum_size = Vector2(300, 0)
 	notif.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	notif.tooltip_text = "Open the Helpdesk"
+	notif.tooltip_text = "Click to open"
 	notif.add_theme_stylebox_override("panel", UI.box(Color("#2b2d31"), 8, Color("#5f6368"), 1, 10))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	notif.add_child(row)
 	var icon := PanelContainer.new()
+	_notif_icon = icon
 	icon.custom_minimum_size = Vector2(36, 36)
 	icon.size_flags_vertical = SIZE_SHRINK_BEGIN
 	icon.mouse_filter = MOUSE_FILTER_IGNORE
 	icon.add_theme_stylebox_override("panel", UI.box(UI.BLUE, 8, Color.TRANSPARENT, 0, 0))
 	var glyph := UI.label("?", 18, Color.WHITE)
+	_notif_glyph = glyph
 	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	icon.add_child(glyph)
@@ -940,7 +971,8 @@ func _build_notification() -> void:
 	v.mouse_filter = MOUSE_FILTER_IGNORE
 	v.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(v)
-	v.add_child(UI.label("Helpdesk  ·  now", 11, Color("#9aa0a6")))
+	_notif_head = UI.label("Helpdesk  ·  now", 11, Color("#9aa0a6"))
+	v.add_child(_notif_head)
 	notif_title = UI.label("", 14, Color.WHITE)
 	v.add_child(notif_title)
 	notif_body = UI.label("", 12, Color("#c4c7c5"))
@@ -952,7 +984,7 @@ func _build_notification() -> void:
 	notif.gui_input.connect(func(e):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			notif.visible = false
-			open_app("helpdesk"))
+			open_app(_notif_app))
 	add_child(notif)
 
 	_ding = AudioStreamPlayer.new()

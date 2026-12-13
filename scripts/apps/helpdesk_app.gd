@@ -21,6 +21,7 @@ var _conversation: RichTextLabel
 var _hint: Label
 var open_tool_btn: Button
 var mid_btn: Button
+var report_btn: Button  # Account requests: report a fake (not from HR) request.
 var reply_btn: Button
 var rules_box: Control
 var _selected = null
@@ -102,6 +103,7 @@ func _ready() -> void:
 	_detail.add_child(top)
 
 	_meta = UI.label("", 13, UI.TEXT_MUTED)
+	_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.add_child(_meta)
 	_detail.add_child(HSeparator.new())
 
@@ -118,6 +120,7 @@ func _ready() -> void:
 	_detail.add_child(_conversation)
 
 	_hint = UI.label("", 12, UI.TEXT_MUTED)
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.add_child(_hint)
 
 	var buttons := HBoxContainer.new()
@@ -126,7 +129,12 @@ func _ready() -> void:
 	open_tool_btn = UI.button("Open app", true)
 	open_tool_btn.pressed.connect(func(): open_app_requested.emit({"chart": "charts", "flow": "flows"}.get(_selected.kind, "admin")))
 	buttons.add_child(open_tool_btn)
-	mid_btn = UI.button("Ask Mid to review", true)
+	report_btn = UI.button("⚠ Report fake", true)
+	report_btn.tooltip_text = "Real account requests come from HR (hr@nimbus-corp.com).\nAnything else is fake: report it instead of creating the account."
+	report_btn.pressed.connect(func(): Game.report_suspicious(_selected))
+	buttons.add_child(report_btn)
+	mid_btn = UI.button("Ask Mid", true)
+	mid_btn.tooltip_text = "Ask Farid (Mid) to check it first. Safe, normal XP."
 	mid_btn.pressed.connect(func(): Game.request_mid_review(_selected))
 	buttons.add_child(mid_btn)
 	reply_btn = UI.button("Reply to customer")
@@ -249,10 +257,10 @@ func _build_rules_box() -> void:
 		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (2 or 3 stars)\n  %d XP per star\n\n"
 		+ "[b]Data flow request[/b] (Flow Studio)\n"
 		+ "  ★★★★★  under %d seconds\n  ★★★★☆  under %d seconds\n  slower: the customer decides (2 or 3 stars)\n  %d XP per star\n\n"
-		+ "[b]Ask Mid to review[/b]: safe. If it's right, Farid sends it and you get the normal XP. If not, he tells you what to fix.\n"
+		+ "[b]Ask Mid[/b]: safe. If it's right, Farid sends it and you get the normal XP. If not, he tells you what to fix.\n"
 		+ "[b]Reply to customer[/b] yourself: risky. Right = [b]%sx XP[/b]. Wrong = the ticket fails and you lose %sx XP.\n\n"
 		+ "You also earn %s for every minute you play. Spend it in the [b]Market[/b].\n\n"
-		+ "[b]Switching apps[/b]: click the icons on the desktop or the taskbar, or use [b]F1-F5[/b], [b]Ctrl+Tab[/b] to flip between open apps, and [b]Esc[/b] for the desktop."
+		+ "[b]Switching apps[/b]: click the icons on the desktop or the taskbar, or use [b]F1-F6[/b], [b]Ctrl+Tab[/b] to flip between open apps, and [b]Esc[/b] for the desktop."
 	) % [Game.AUTO_REPLY_LIMIT, a["five"], a["four"], a["xp_per_star"], c["five"], c["four"], c["xp_per_star"],
 		f["five"], f["four"], f["xp_per_star"], Game.DIRECT_REPLY_MULTIPLIER, Game.DIRECT_REPLY_MULTIPLIER, Game.format_money(Game.CENTS_PER_MINUTE)]
 	var ok := UI.button("OK, let's start")
@@ -363,7 +371,7 @@ func _show_detail() -> void:
 	if t == null:
 		return
 	_subject.text = "#%d  %s" % [t.id, t.subject()]
-	_meta.text = "%s   ·   From: %s   ·   Department: %s   ·   %s" % [t.kind_name(), t.requester(), t.department, t.status_text()]
+	_meta.text = "%s   ·   From: %s  <%s>   ·   Department: %s   ·   %s" % [t.kind_name(), t.requester(), t.sender, t.department, t.status_text()]
 	# Only redraw the messages when they change, so a text selection isn't lost when other tickets update.
 	var key := "%d:%d" % [t.get_instance_id(), t.conversation.size()]
 	if key != _shown_key:
@@ -373,8 +381,9 @@ func _show_detail() -> void:
 	var working: bool = t.status == Ticket.Status.IN_PROGRESS
 	open_tool_btn.visible = working
 	mid_btn.visible = working
+	report_btn.visible = working and t.kind == "account"
 	reply_btn.visible = working
-	open_tool_btn.text = {"chart": "Open Charts", "flow": "Open Flow Studio"}.get(t.kind, "Open Workspace Admin")
+	open_tool_btn.text = {"chart": "Open Charts", "flow": "Open Flow Studio"}.get(t.kind, "Open Admin")
 	_hint.visible = t.is_open()
 	if t.auto_reply_missed and t.is_open():
 		_hint.text = "No auto-reply in time: XP from this ticket is halved."
@@ -383,10 +392,12 @@ func _show_detail() -> void:
 	elif t.kind == "flow":
 		_hint.text = "Build and deploy the flow in Flow Studio, then reply to the customer."
 	else:
-		_hint.text = "Create the account in Workspace Admin, then reply to the customer."
+		_hint.text = "Check the sender first: real requests come from HR (hr@nimbus-corp.com). Fake? Report it. Real? Create the account in Workspace Admin, then reply."
 
 	if t.status == Ticket.Status.SOLVED:
 		_badge.text = "%s   %s XP   +%s   (%s%s)" % [Ticket.stars_text(t.stars), _signed(t.xp_result), Game.format_money(t.cents_result), Ticket.format_time(t.elapsed), (", Mid checked" if t.reviewed else "") + (", late auto-reply" if t.auto_reply_missed else "")]
+	elif t.status == Ticket.Status.REPORTED:
+		_badge.text = "Reported   %s XP   +%s" % [_signed(t.xp_result), Game.format_money(t.cents_result)]
 	elif t.status == Ticket.Status.FAILED:
 		_badge.text = "Failed   %s XP" % _signed(t.xp_result)
 	else:

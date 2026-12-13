@@ -4,6 +4,7 @@ extends Node
 
 const Company = preload("res://scripts/company.gd")
 const Ticket = preload("res://scripts/ticket.gd")
+const MailData = preload("res://scripts/mail_data.gd")
 
 signal ticket_added(ticket)
 signal ticket_changed(ticket)
@@ -14,6 +15,8 @@ signal mid_said(text: String)
 signal money_changed(cents: float)
 signal items_changed
 signal shift_changed
+signal email_added(mail: Dictionary)
+signal emails_changed
 
 # --- Tuning (times in seconds). Change these to make the game easier or harder. ---
 const FIRST_TICKET_DELAY := 5.0
@@ -117,6 +120,18 @@ var running := false  # Turned on by the game scene; off in the main menu.
 enum Shift { OFF, ON, BREAK }
 var shift := Shift.OFF
 var shift_time := 0.0  # Seconds worked in this shift (breaks don't count).
+
+## Email inbox. Each mail: {id, kind ("phish"/"work"/"manager"), from_name, from_addr, subject,
+## body, button, tell, state ("new"/"read"/"reported"/"clicked"), deleted}
+const EMAIL_FIRST := 20.0  # Seconds into the shift for the first email.
+const EMAIL_EVERY := Vector2(100.0, 170.0)  # Then one every this many seconds (random).
+const PHISH_CHANCE := 0.6
+const PHISH_REPORT_XP := 5
+const PHISH_REPORT_CENTS := 2.0
+var emails: Array[Dictionary] = []
+var next_email_in := EMAIL_FIRST
+var _mail_id := 1
+var _mail_bag: Array = []  # Templates not used yet this game, so mails don't repeat too soon.
 var show_rules_on_start := true  # New game: show the rules. Continue: skip them.
 var _autosave_in := AUTOSAVE_EVERY
 var next_ticket_in := FIRST_TICKET_DELAY
@@ -140,6 +155,10 @@ func _process(delta: float) -> void:
 	next_ticket_in -= delta
 	if next_ticket_in <= 0.0:
 		spawn_ticket()
+	next_email_in -= delta
+	if next_email_in <= 0.0:
+		next_email_in = randf_range(EMAIL_EVERY.x, EMAIL_EVERY.y)
+		spawn_email()
 	if help_showing:
 		return  # Reading help doesn't count against the player.
 	for t in tickets:
@@ -162,6 +181,9 @@ func start_shift() -> void:
 	if shift == Shift.OFF:
 		shift_time = 0.0
 		next_ticket_in = FIRST_TICKET_DELAY
+		next_email_in = EMAIL_FIRST
+		if not emails.any(func(m): return m.get("tag", "") == "welcome"):
+			send_manager_mail("welcome")
 	shift = Shift.ON
 	shift_changed.emit()
 
@@ -177,9 +199,113 @@ func on_shift() -> bool:
 	return shift == Shift.ON
 
 
+# ---------------------------------------------------------------- email
+
+## A random new email: phishing or a normal work email. kind "" = random.
+func spawn_email(kind := "") -> Dictionary:
+	if kind.is_empty():
+		kind = "phish" if randf() < PHISH_CHANCE else "work"
+	var pool: Array = MailData.PHISH if kind == "phish" else MailData.WORK
+	var fresh := pool.filter(func(m): return not _mail_bag.has(m["subject"]))
+	if fresh.is_empty():
+		for m in pool:
+			_mail_bag.erase(m["subject"])
+		fresh = pool
+	var tpl: Dictionary = fresh.pick_random()
+	_mail_bag.append(tpl["subject"])
+	var mail := tpl.duplicate()
+	mail["kind"] = kind
+	return _add_mail(mail)
+
+
+func send_manager_mail(tag: String) -> Dictionary:
+	var tpl: Dictionary = MailData.MANAGER[tag]
+	return _add_mail({"kind": "manager", "tag": tag, "from_name": MailData.MANAGER_NAME, "from_addr": MailData.MANAGER_ADDR,
+		"subject": tpl["subject"], "body": tpl["body"], "button": ""})
+
+
+func _add_mail(mail: Dictionary) -> Dictionary:
+	mail["id"] = _mail_id
+	_mail_id += 1
+	mail["state"] = "new"
+	mail["deleted"] = false
+	if not mail.has("tell"):
+		mail["tell"] = ""
+	emails.append(mail)
+	email_added.emit(mail)
+	emails_changed.emit()
+	return mail
+
+
+func unread_email_count() -> int:
+	return emails.filter(func(m): return m["state"] == "new" and not m["deleted"]).size()
+
+
+func read_email(mail: Dictionary) -> void:
+	if mail["state"] == "new":
+		mail["state"] = "read"
+		emails_changed.emit()
+
+
+## Clicking the button inside an email. Returns what happened (shown to the player).
+func click_email_button(mail: Dictionary) -> String:
+	read_email(mail)
+	if mail["kind"] != "phish":
+		return "Done."
+	if mail["state"] == "clicked":
+		return "You already clicked it..."
+	mail["state"] = "clicked"
+	_add_xp(INCIDENT_XP)
+	add_money(-INCIDENT_CENTS)
+	incident.emit("You clicked a phishing email  (%d XP, -%s)" % [INCIDENT_XP, format_money(INCIDENT_CENTS)])
+	emails_changed.emit()
+	send_manager_mail("incident")
+	return "⚠ That was phishing! Security had to reset your password and scan your PC. %d XP, -%s.\nWhy it was fake: %s" % [
+		INCIDENT_XP, format_money(INCIDENT_CENTS), mail["tell"]]
+
+
+## "Report phishing". Right = reward, wrong (a real email) = small XP loss.
+func report_email(mail: Dictionary) -> String:
+	read_email(mail)
+	if mail["state"] in ["reported", "clicked"]:
+		return "Already handled."
+	if mail["kind"] == "phish":
+		mail["state"] = "reported"
+		_add_xp(PHISH_REPORT_XP)
+		add_money(PHISH_REPORT_CENTS)
+		emails_changed.emit()
+		if not emails.any(func(m): return m.get("tag", "") == "good_catch"):
+			send_manager_mail("good_catch")
+		return "Good catch! Reported to Security. +%d XP, +%s.\nWhat gave it away: %s" % [PHISH_REPORT_XP, format_money(PHISH_REPORT_CENTS), mail["tell"]]
+	_add_xp(FALSE_ALARM_XP)
+	emails_changed.emit()
+	return "False alarm: this email really is from %s. %d XP." % [mail["from_addr"], FALSE_ALARM_XP]
+
+
+func delete_email(mail: Dictionary) -> void:
+	read_email(mail)
+	mail["deleted"] = true
+	emails_changed.emit()
+
+
 # ---------------------------------------------------------------- tickets
 
-func spawn_ticket(kind := ""):
+## Fake senders that look a bit like Nimbus Corp (all made up).
+const FAKE_DOMAINS := ["nimbus-c0rp.com", "nimbuscorp-support.net", "nimbus-corp.co", "quickmail.example"]
+const IMPOSTOR_CHANCE := 0.25  # Share of account requests that are fake (never the very first one).
+const HR_SENDER := "hr@nimbus-corp.com"  # Real account requests come through HR.
+## Mistakes cost you.
+const INCIDENT_XP := -15  # Account created for a stranger, or a phishing link clicked.
+const INCIDENT_CENTS := 5.0
+const REPORT_XP := 8  # Correctly reporting a fake request.
+const REPORT_CENTS := 3.0
+const FALSE_ALARM_XP := -3  # Reporting a real request as fake.
+const WRONG_DEPT_CENTS := 2.0  # Account in the wrong department = they could see the wrong data.
+
+signal incident(text: String)  # A security incident happened (shown as a red alert).
+
+
+func spawn_ticket(kind := "", impostor = null):
 	next_ticket_in = TICKET_INTERVAL
 	if kind.is_empty():
 		kind = ["account", "chart", "flow"].pick_random()
@@ -212,10 +338,24 @@ func spawn_ticket(kind := ""):
 			+ "Could you build it in the Charts app?\n\n%s\n\nThanks!"
 		) % [t.requester(), t.department, t.chart_type.to_lower(), details])
 	else:
-		t.add_message(t.requester(), (
-			"Hello IT team,\n\nI'm %s and I just joined the %s team. "
-			+ "Could you please create my company account so I can access the apps we use?\n\nThank you!"
-		) % [t.requester(), t.department])
+		if impostor == null:
+			impostor = seen_tutorials.has("account") and randf() < IMPOSTOR_CHANCE
+		t.impostor = impostor
+		if t.impostor:
+			t.sender = "%s.%s@%s" % [t.first_name.to_lower(), t.last_name.to_lower(), FAKE_DOMAINS.pick_random()]
+			t.add_message(t.requester(), [
+				"Hi!!\n\nI'm %s, new in %s. My manager is travelling so HR can't do it. Please create my account RIGHT NOW, it's very urgent, the CEO is waiting!\n\nThanks",
+				"Hello IT,\n\nThis is %s from %s. I lost access and need a new account today. Please skip the usual HR steps, I'm in a hurry.\n\nRegards",
+				"Dear helpdesk,\n\nI am %s, I will start in %s soon. Please make my account now and send the password to this email address.\n\nThank you",
+			].pick_random() % [t.requester(), t.department])
+		else:
+			t.sender = HR_SENDER
+			t.add_message(t.requester(), (
+				"Hello IT team,\n\nI'm %s and I just joined the %s team. "
+				+ "Could you please create my company account so I can access the apps we use?\n\nThank you!\n\n(Sent through the HR portal)"
+			) % [t.requester(), t.department])
+	if t.sender.is_empty():
+		t.sender = t.expected_email()
 	tickets.append(t)
 	ticket_added.emit(t)
 	return t
@@ -386,8 +526,12 @@ func reply_to_customer(t) -> bool:
 		return false
 	var rules: Dictionary = SCORING[t.kind]
 	var mult := 1.0 if t.reviewed else DIRECT_REPLY_MULTIPLIER
-	var problems := check_ticket(t)
 	t.add_message("You", "Hi %s, it's done. Please check and let us know if anything is missing." % t.first_name)
+	if t.impostor and not _find_account_by_name(t.first_name, t.last_name).is_empty():
+		_security_incident(t, "You made an account for a stranger: the request came from %s, not from Nimbus Corp. Their account was locked by Security." % t.sender)
+		ticket_changed.emit(t)
+		return false
+	var problems := check_ticket(t)
 	if problems.is_empty():
 		_close_solved(t, mult)
 	else:
@@ -396,6 +540,12 @@ func reply_to_customer(t) -> bool:
 		t.xp_result = roundi(rules["wrong"] * mult)
 		t.add_message(t.requester(), "Hmm, something is wrong:\n- " + "\n- ".join(problems) + "\nMy rating: " + Ticket.stars_text(1))
 		_add_xp(t.xp_result)
+		if t.kind == "account" and problems.any(func(p): return p.begins_with("My account says")):
+			# Wrong department = they could open another team's files until it was fixed.
+			t.cents_result = -WRONG_DEPT_CENTS
+			add_money(-WRONG_DEPT_CENTS)
+			t.add_message("Security", "⚠ Data leak: for a while %s could see another team's files. Fine: %s." % [t.first_name, format_money(WRONG_DEPT_CENTS)])
+			incident.emit("Data leak: wrong department on #%d  (-%s)" % [t.id, format_money(WRONG_DEPT_CENTS)])
 	ticket_changed.emit(t)
 	return problems.is_empty()
 
@@ -406,6 +556,12 @@ func request_mid_review(t) -> bool:
 	if t.status != Ticket.Status.IN_PROGRESS:
 		return false
 	t.reviewed = true
+	if t.impostor:
+		var warn := "Stop! #%d came from %s. That's not our company. Report it as suspicious." % [t.id, t.sender]
+		t.add_message(MID_NAME, warn)
+		mid_said.emit(warn)
+		ticket_changed.emit(t)
+		return false
 	var problems := check_ticket(t)
 	var text: String
 	if problems.is_empty():
@@ -418,6 +574,38 @@ func request_mid_review(t) -> bool:
 	mid_said.emit(text)
 	ticket_changed.emit(t)
 	return problems.is_empty()
+
+
+## Report a ticket as a fake request. Right = reward. Wrong = small XP loss, ticket stays open.
+func report_suspicious(t) -> bool:
+	if not t.is_open():
+		return false
+	if t.impostor:
+		t.status = Ticket.Status.REPORTED
+		t.xp_result = REPORT_XP
+		t.cents_result = REPORT_CENTS
+		t.add_message("Security", "Good catch! %s is not a Nimbus Corp address. The request was blocked." % t.sender)
+		_add_xp(REPORT_XP)
+		add_money(REPORT_CENTS)
+		ticket_changed.emit(t)
+		return true
+	mark_opened(t)
+	t.add_message("Security", "False alarm: this request came from HR (%s), so it's real. Please handle it." % t.sender)
+	_add_xp(FALSE_ALARM_XP)
+	ticket_changed.emit(t)
+	return false
+
+
+func _security_incident(t, text: String) -> void:
+	t.status = Ticket.Status.FAILED
+	t.stars = 0
+	t.xp_result = INCIDENT_XP
+	t.cents_result = -INCIDENT_CENTS
+	t.add_message("Security", "⚠ Security incident! " + text + " Fine: %s." % format_money(INCIDENT_CENTS))
+	_add_xp(INCIDENT_XP)
+	add_money(-INCIDENT_CENTS)
+	incident.emit("Security incident on #%d  (%d XP, -%s)" % [t.id, INCIDENT_XP, format_money(INCIDENT_CENTS)])
+	send_manager_mail("incident")
 
 
 func _close_solved(t, mult: float) -> void:
@@ -500,7 +688,7 @@ func save_chart(full_tag: String, type: String, period: String) -> String:
 # ---------------------------------------------------------------- wallet and market
 
 func add_money(cents: float) -> void:
-	money_cents += cents
+	money_cents = maxf(0.0, money_cents + cents)  # Fines never take you below zero.
 	money_changed.emit(money_cents)
 
 
@@ -661,5 +849,8 @@ func reset() -> void:
 	next_ticket_in = FIRST_TICKET_DELAY
 	shift = Shift.OFF
 	shift_time = 0.0
+	emails.clear()
+	_mail_bag.clear()
+	next_email_in = EMAIL_FIRST
 	_next_id = 1001
 	shift_changed.emit()

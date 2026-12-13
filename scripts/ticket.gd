@@ -4,7 +4,8 @@ extends RefCounted
 const Company = preload("res://scripts/company.gd")
 
 ## NEW: nobody opened it yet. IN_PROGRESS: opened, the hidden solve clock is running.
-enum Status { NEW, IN_PROGRESS, SOLVED, FAILED }
+## REPORTED: you reported it as suspicious (a fake request).
+enum Status { NEW, IN_PROGRESS, SOLVED, FAILED, REPORTED }
 
 var id := 0
 var kind := "account"  # "account" or "chart"
@@ -17,6 +18,8 @@ var chart_type := ""  # chart tickets only
 var chart_period := ""  # chart tickets only; "Default" when the customer didn't say
 var flow_scenario := -1  # flow tickets only: index in Company.FLOW_SCENARIOS
 var status := Status.NEW
+var sender := ""  # Email address the request came from.
+var impostor := false  # Account request from outside the company: report it, don't create it!
 var cents_result := 0.0  # Money earned when solved (stars x Game.CENTS_PER_STAR).
 var elapsed := 0.0  # Seconds since the ticket was opened. Hidden from the player until the end.
 var age := 0.0  # Seconds since the ticket arrived.
@@ -72,6 +75,8 @@ func status_text() -> String:
 			return "Solved"
 		Status.FAILED:
 			return "Failed"
+		Status.REPORTED:
+			return "Reported"
 	return "?"
 
 
