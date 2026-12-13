@@ -13,6 +13,7 @@ signal xp_changed(xp: int, delta: int)
 signal mid_said(text: String)
 signal money_changed(cents: float)
 signal items_changed
+signal shift_changed
 
 # --- Tuning (times in seconds). Change these to make the game easier or harder. ---
 const FIRST_TICKET_DELAY := 5.0
@@ -109,6 +110,12 @@ var placed_items: Array[String] = []  # Owned items currently on the desk.
 var seen_tutorials: Array[String] = []  # Help already shown: "desktop", "account", "chart", "flow".
 var play_time := 0.0  # Seconds played; every full minute pays CENTS_PER_MINUTE.
 var running := false  # Turned on by the game scene; off in the main menu.
+
+## Work shift. Tickets, ticket clocks and the per-minute pay only run while ON.
+## OFF: the game just started, you can look around. BREAK: no new tickets, open tickets wait.
+enum Shift { OFF, ON, BREAK }
+var shift := Shift.OFF
+var shift_time := 0.0  # Seconds worked in this shift (breaks don't count).
 var show_rules_on_start := true  # New game: show the rules. Continue: skip them.
 var _autosave_in := AUTOSAVE_EVERY
 var next_ticket_in := FIRST_TICKET_DELAY
@@ -118,11 +125,14 @@ var _next_id := 1001
 func _process(delta: float) -> void:
 	if not running:
 		return
-	play_time += delta
 	_autosave_in -= delta
 	if _autosave_in <= 0.0:
 		_autosave_in = AUTOSAVE_EVERY
 		save_progress()
+	if shift != Shift.ON:
+		return  # Off shift or on a break: nothing comes in and no clock runs.
+	shift_time += delta
+	play_time += delta
 	if play_time >= 60.0:
 		play_time -= 60.0
 		add_money(CENTS_PER_MINUTE)
@@ -140,6 +150,30 @@ func _process(delta: float) -> void:
 		if not t.auto_replied and not t.auto_reply_missed and t.age > AUTO_REPLY_LIMIT:
 			t.auto_reply_missed = true
 			ticket_changed.emit(t)
+
+
+# ---------------------------------------------------------------- shift
+
+## Starts the shift (first ticket a few seconds later), or comes back from a break.
+func start_shift() -> void:
+	if shift == Shift.ON:
+		return
+	if shift == Shift.OFF:
+		shift_time = 0.0
+		next_ticket_in = FIRST_TICKET_DELAY
+	shift = Shift.ON
+	shift_changed.emit()
+
+
+func take_break() -> void:
+	if shift != Shift.ON:
+		return
+	shift = Shift.BREAK
+	shift_changed.emit()
+
+
+func on_shift() -> bool:
+	return shift == Shift.ON
 
 
 # ---------------------------------------------------------------- tickets
@@ -624,4 +658,7 @@ func reset() -> void:
 	play_time = 0.0
 	_autosave_in = AUTOSAVE_EVERY
 	next_ticket_in = FIRST_TICKET_DELAY
+	shift = Shift.OFF
+	shift_time = 0.0
 	_next_id = 1001
+	shift_changed.emit()

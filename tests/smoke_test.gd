@@ -22,6 +22,27 @@ func _ready() -> void:
 
 	# 1. Account ticket through the UI: auto-reply from the queue, open, create account, reply fast.
 	Game.reset()
+	# Shift: nothing arrives before you press Start shift, or during a break.
+	_check(Game.shift == Game.Shift.OFF and hd.shift_btn.text.contains("Start shift"), "game starts off shift")
+	Game.running = true
+	Game._process(30.0)
+	_check(Game.tickets.is_empty() and is_zero_approx(Game.money_cents), "no tickets or pay before the shift")
+	hd.shift_btn.pressed.emit()
+	_check(Game.on_shift() and screen.shift_status_btn.text.contains("On shift"), "Start shift")
+	Game._process(6.0)
+	_check(Game.tickets.size() == 1, "first ticket comes soon after starting")
+	var st = Game.tickets[0]
+	Game.mark_opened(st)
+	hd.shift_btn.pressed.emit()
+	_check(Game.shift == Game.Shift.BREAK and hd.shift_btn.text.contains("Back to work"), "take a break")
+	var el: float = st.elapsed
+	Game._process(120.0)
+	_check(Game.tickets.size() == 1 and st.elapsed == el, "break: no new tickets, clocks paused")
+	hd.shift_btn.pressed.emit()
+	_check(Game.on_shift(), "back to work")
+	Game.running = false
+	Game.reset()
+	Game.shift = Game.Shift.ON  # The rest of the test plays on shift.
 	Game.seen_tutorials.assign(["desktop", "account", "chart", "flow"])  # Help tested separately below.
 	var t = Game.spawn_ticket("account")
 	_check(t.status == Ticket.Status.NEW, "new ticket is NEW")
@@ -373,7 +394,7 @@ func _ready() -> void:
 	Game.money_cents = 1.5
 	Game.save_progress()
 	Game.reset()
-	_check(Game.continue_game() and Game.xp == 42 and is_equal_approx(Game.money_cents, 1.5) and Game.owned_items.has("cat"), "save and load progress")
+	_check(Game.continue_game() and Game.shift == Game.Shift.OFF and Game.xp == 42 and is_equal_approx(Game.money_cents, 1.5) and Game.owned_items.has("cat"), "save and load progress")
 	_check(not Game.show_rules_on_start, "continue skips the rules")
 	var menu = load("res://scenes/menu.tscn").instantiate()
 	add_child(menu)

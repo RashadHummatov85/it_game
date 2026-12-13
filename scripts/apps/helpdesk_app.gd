@@ -24,6 +24,9 @@ var mid_btn: Button
 var reply_btn: Button
 var rules_box: Control
 var _selected = null
+var shift_bar: PanelContainer  # Start shift / Take a break / Back to work.
+var shift_label: Label
+var shift_btn: Button
 var _shown_key := ""
 
 
@@ -46,6 +49,7 @@ func _ready() -> void:
 	hrow.add_child(rules_btn)
 	header.add_child(hrow)
 	root.add_child(header)
+	_build_shift_bar(root)
 
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = SIZE_EXPAND_FILL
@@ -134,7 +138,63 @@ func _ready() -> void:
 
 	Game.ticket_added.connect(func(_t): _rebuild_list())
 	Game.ticket_changed.connect(func(_t): _rebuild_list())
+	Game.shift_changed.connect(_refresh_shift)
 	_rebuild_list()
+	_refresh_shift()
+
+
+func _build_shift_bar(root: Control) -> void:
+	shift_bar = PanelContainer.new()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	shift_bar.add_child(row)
+	shift_label = UI.label("", 14)
+	shift_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	shift_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	shift_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(shift_label)
+	shift_btn = UI.button("")
+	shift_btn.custom_minimum_size = Vector2(150, 34)
+	shift_btn.size_flags_vertical = SIZE_SHRINK_CENTER
+	shift_btn.pressed.connect(func():
+		if Game.on_shift():
+			Game.take_break()
+		else:
+			Game.start_shift())
+	row.add_child(shift_btn)
+	root.add_child(shift_bar)
+
+
+func _refresh_shift() -> void:
+	if shift_bar == null:
+		return
+	var bg: Color
+	match Game.shift:
+		Game.Shift.OFF:
+			bg = Color("#e6f4ea")
+			shift_label.text = "Your shift hasn't started. Look around first if you like (Market, desk...). When you're ready, press Start shift and customers will begin writing in."
+			shift_btn.text = "▶  Start shift"
+			_style_btn(UI.GREEN)
+		Game.Shift.BREAK:
+			bg = Color("#fef7e0")
+			shift_label.text = "☕  On a break. No new tickets come in and ticket clocks are paused. Take your time."
+			shift_btn.text = "▶  Back to work"
+			_style_btn(UI.GREEN)
+		_:
+			bg = Color("#e8f0fe")
+			shift_label.text = "●  On shift  ·  %s worked" % Ticket.format_time(Game.shift_time)
+			shift_btn.text = "☕  Take a break"
+			_style_btn(UI.ORANGE)
+	shift_bar.add_theme_stylebox_override("panel", UI.box(bg, 0, UI.BORDER, 0, 8))
+	_empty_label.text = "No tickets yet.\nWaiting for customers to write in..." if Game.on_shift() \
+		else "No tickets right now.\nPress Start shift above to begin." if Game.shift == Game.Shift.OFF \
+		else "You're on a break.\nNo new tickets until you're back."
+
+
+func _style_btn(color: Color) -> void:
+	shift_btn.add_theme_stylebox_override("normal", UI.box(color, 4, Color.TRANSPARENT, 0, 6))
+	shift_btn.add_theme_stylebox_override("hover", UI.box(color.darkened(0.15), 4, Color.TRANSPARENT, 0, 6))
+	shift_btn.add_theme_stylebox_override("pressed", UI.box(color.darkened(0.25), 4, Color.TRANSPARENT, 0, 6))
 
 
 func _build_rules_box() -> void:
@@ -216,6 +276,8 @@ func _process(delta: float) -> void:
 	if _refresh_acc <= 0.0:
 		_refresh_acc = 0.2
 		_update_auto_buttons()
+		if Game.on_shift():
+			shift_label.text = "●  On shift  ·  %s worked" % Ticket.format_time(Game.shift_time)
 
 
 func _rebuild_list() -> void:

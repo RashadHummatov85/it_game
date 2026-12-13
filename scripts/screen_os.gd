@@ -56,6 +56,7 @@ var _money_label: Label
 var music_card: PanelContainer  # The music player (only after you own an album).
 var music_hint: Label
 var tray_title: Label
+var shift_status_btn: Button  # "Off shift" / "On shift" / "On break" in the taskbar.
 var now_playing_btn: Button  # Small ♪ next to the tray button while music plays.
 var tray: PanelContainer  # Quick settings popup (music, fullscreen).
 var tray_btn: Button
@@ -120,7 +121,9 @@ func _ready() -> void:
 	Game.xp_changed.connect(_on_xp_changed)
 	Game.money_changed.connect(func(_c): _refresh_taskbar())
 	Game.mid_said.connect(show_mid_message)
+	Game.shift_changed.connect(_refresh_shift_status)
 	_refresh_taskbar()
+	_refresh_shift_status()
 
 
 func _process(delta: float) -> void:
@@ -566,6 +569,16 @@ func _build_taskbar() -> void:
 	row.add_child(xp_bar)
 	_money_label = UI.label("", 14, Color("#81c995"))
 	row.add_child(_money_label)
+	# Shift status: click it to go to the Helpdesk (where you start, pause and resume).
+	shift_status_btn = Button.new()
+	shift_status_btn.focus_mode = FOCUS_NONE
+	shift_status_btn.tooltip_text = "Your work shift. Click to open the Helpdesk."
+	shift_status_btn.add_theme_font_size_override("font_size", 12)
+	shift_status_btn.add_theme_stylebox_override("hover", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	shift_status_btn.add_theme_stylebox_override("pressed", UI.box(Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
+	shift_status_btn.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 3))
+	shift_status_btn.pressed.connect(func(): open_app("helpdesk"))
+	row.add_child(shift_status_btn)
 	now_playing_btn = Button.new()
 	now_playing_btn.text = "♪"
 	now_playing_btn.tooltip_text = "Music is playing. Click to open the player."
@@ -720,6 +733,19 @@ func _refresh_taskbar() -> void:
 		b.custom_minimum_size.x = minf(w, 112.0)
 		_task_buttons[id] = b
 	_layout_tasks(false)
+
+
+func _refresh_shift_status() -> void:
+	match Game.shift:
+		Game.Shift.ON:
+			shift_status_btn.text = "● On shift"
+			shift_status_btn.add_theme_color_override("font_color", Color("#81c995"))
+		Game.Shift.BREAK:
+			shift_status_btn.text = "☕ On break"
+			shift_status_btn.add_theme_color_override("font_color", Color("#fdd663"))
+		_:
+			shift_status_btn.text = "○ Off shift"
+			shift_status_btn.add_theme_color_override("font_color", Color("#9aa0a6"))
 
 
 func _on_xp_changed(_xp: int, delta: int) -> void:
