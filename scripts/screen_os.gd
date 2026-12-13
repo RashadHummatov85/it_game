@@ -8,6 +8,7 @@
 extends Control
 
 signal menu_requested
+signal look_requested(display: int)  # 1 = main monitor, 2 = second monitor.
 
 const UI = preload("res://scripts/ui_kit.gd")
 const Ticket = preload("res://scripts/ticket.gd")
@@ -54,6 +55,10 @@ var notif_title: Label
 var notif_body: Label
 var _notif_tween: Tween
 var _ding: AudioStreamPlayer
+var screen2: Control = null  # The second monitor (set by the game scene when you own one).
+var on_screen2 := ""  # App whose window is on the second monitor ("" = none).
+var _move_btns := {}  # app id -> ⇄ button in the window title bar
+var _app_area: Control
 var _task_area: Control  # Space left for app buttons between Menu and the XP bar.
 var _drag_id := ""  # App whose taskbar button is being dragged.
 var _drag_grab := 0.0
@@ -89,6 +94,7 @@ func _ready() -> void:
 	app_area.set_anchors_preset(PRESET_FULL_RECT)
 	app_area.offset_bottom = -TASKBAR_H
 	add_child(app_area)
+	_app_area = app_area
 
 	_build_desktop(app_area)
 
@@ -157,9 +163,14 @@ func open_app(id: String) -> void:
 	if not open_apps.has(id):
 		open_apps.append(id)
 		_sort_open_apps()
+	if id == on_screen2:
+		look_requested.emit(2)  # It's on the other monitor: look there.
+		_refresh_taskbar()
+		return
 	current_app = id
 	for k in _windows:
-		_windows[k].visible = k == id
+		if k != on_screen2:
+			_windows[k].visible = k == id
 	desktop.visible = false
 	_refresh_taskbar()
 
@@ -167,22 +178,85 @@ func open_app(id: String) -> void:
 func show_desktop() -> void:
 	current_app = ""
 	for k in _windows:
-		_windows[k].visible = false
+		if k != on_screen2:
+			_windows[k].visible = false
 	desktop.visible = true
 	_refresh_taskbar()
 
 
 func minimize_app(id: String) -> void:
-	if current_app == id:
+	if id == on_screen2:
+		_bring_back(id)
+		_windows[id].visible = false
+		look_requested.emit(1)
+		_refresh_taskbar()
+	elif current_app == id:
 		show_desktop()
 
 
 func close_app(id: String) -> void:
 	open_apps.erase(id)
+	if id == on_screen2:
+		_bring_back(id)
+		_windows[id].visible = false
+		_refresh_taskbar()
+	elif current_app == id:
+		show_desktop()
+	else:
+		_refresh_taskbar()
+
+
+# ------------------------------------------------------------------ second monitor
+
+## Turns the second monitor on or off (owned and placed in the Market).
+func set_second_screen(s2: Control) -> void:
+	if s2 == null and not on_screen2.is_empty():
+		var id := on_screen2
+		_bring_back(id)
+		open_app(id)
+	screen2 = s2
+	for id in _move_btns:
+		_move_btns[id].visible = screen2 != null
+	_refresh_taskbar()
+
+
+## Sends an app window to the other monitor (like Win+Shift+Arrow on Windows).
+func move_to_other_screen(id: String) -> void:
+	if screen2 == null or not _windows.has(id):
+		return
+	if id == on_screen2:
+		_bring_back(id)
+		open_app(id)
+		look_requested.emit(1)
+		return
+	if not on_screen2.is_empty():  # Only one window per display: swap the old one back.
+		var old := on_screen2
+		_bring_back(old)
+		_windows[old].visible = false
+	if not open_apps.has(id):
+		open_apps.append(id)
+		_sort_open_apps()
+	var win: Control = _windows[id]
+	win.reparent(screen2.app_area, false)
+	win.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	win.visible = true
+	on_screen2 = id
+	_move_btns[id].tooltip_text = "Move back to the main monitor (Ctrl+Shift+←)"
 	if current_app == id:
 		show_desktop()
 	else:
 		_refresh_taskbar()
+	look_requested.emit(2)
+
+
+func _bring_back(id: String) -> void:
+	if on_screen2 != id:
+		return
+	var win: Control = _windows[id]
+	win.reparent(_app_area, false)
+	win.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	on_screen2 = ""
+	_move_btns[id].tooltip_text = "Move to the second monitor (Ctrl+Shift+→)"
 
 
 func _sort_open_apps() -> void:
@@ -328,7 +402,7 @@ func _layout_tasks(animate: bool) -> void:
 ## Ctrl+Tab style switching between open apps (and the desktop).
 func cycle_apps(step: int) -> void:
 	var order: Array[String] = [""]
-	order.append_array(open_apps)
+	order.append_array(open_apps.filter(func(a): return a != on_screen2))
 	var i := order.find(current_app)
 	var next: String = order[(i + step + order.size()) % order.size()]
 	if next == "":
@@ -342,6 +416,13 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var k := event as InputEventKey
+	if screen2 != null and k.ctrl_pressed and k.shift_pressed and k.keycode in [KEY_RIGHT, KEY_LEFT]:
+		if k.keycode == KEY_RIGHT and current_app != "":
+			move_to_other_screen(current_app)
+		elif k.keycode == KEY_LEFT and on_screen2 != "":
+			move_to_other_screen(on_screen2)
+		get_viewport().set_input_as_handled()
+		return
 	if k.keycode == KEY_TAB and k.ctrl_pressed:
 		cycle_apps(-1 if k.shift_pressed else 1)
 		get_viewport().set_input_as_handled()
@@ -373,6 +454,18 @@ func _make_window(info: Dictionary, app: Control) -> Control:
 	var title := UI.label("  %s   (F%d)" % [info["name"], APPS.find(info) + 1], 12, UI.TEXT_MUTED)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(title)
+	var mv := UI.button("⇄", true)
+	mv.tooltip_text = "Move to the second monitor (Ctrl+Shift+→)"
+	mv.custom_minimum_size = Vector2(30, 0)
+	mv.add_theme_font_size_override("font_size", 13)
+	mv.add_theme_stylebox_override("normal", UI.box(Color.TRANSPARENT, 3, Color.TRANSPARENT, 0, 1))
+	mv.add_theme_stylebox_override("hover", UI.box(Color("#c8cbd0"), 3, Color.TRANSPARENT, 0, 1))
+	mv.add_theme_color_override("font_color", UI.TEXT)
+	mv.add_theme_color_override("font_hover_color", UI.TEXT)
+	mv.visible = false
+	mv.pressed.connect(func(): move_to_other_screen(info["id"]))
+	row.add_child(mv)
+	_move_btns[info["id"]] = mv
 	for spec in [["–", "Minimize (Esc)", func(): minimize_app(info["id"])], ["×", "Close", func(): close_app(info["id"])]]:
 		var b := UI.button(spec[0], true)
 		b.tooltip_text = spec[1]
@@ -738,7 +831,10 @@ func _refresh_taskbar() -> void:
 		b.focus_mode = FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 13)
 		var active := id == current_app
-		b.add_theme_stylebox_override("normal", UI.box(Color("#174ea6") if active else Color("#303134"), 4, info["color"], 0, 3))
+		if id == on_screen2:
+			b.text = "[2] " + b.text
+			b.tooltip_text = info["name"] + " is on the second monitor.\nClick to look at it."
+		b.add_theme_stylebox_override("normal", UI.box(Color("#174ea6") if active else Color("#4a3a78") if id == on_screen2 else Color("#303134"), 4, info["color"], 0, 3))
 		b.add_theme_stylebox_override("hover", UI.box(Color("#1a5bbf") if active else Color("#3c4043"), 4, Color.TRANSPARENT, 0, 3))
 		b.add_theme_stylebox_override("pressed", UI.box(Color("#174ea6"), 4, Color.TRANSPARENT, 0, 3))
 		b.pressed.connect(func():

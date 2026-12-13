@@ -332,8 +332,29 @@ func _ready() -> void:
 	_check(Game.MARKET_ITEMS.size() >= 6, "at least 6 market items")
 	for item_id in Game.MARKET_ITEMS:
 		var view = DeskItems.make_view(item_id)
-		_check(view != null and DeskItems.SPOTS.has(item_id), "%s has a picture and a desk spot" % item_id)
+		_check(view != null and (DeskItems.SPOTS.has(item_id) or item_id == "monitor2"), "%s has a picture and a desk spot" % item_id)
 		view.free()
+
+	# Second monitor: free in the Market, adds a screen you can look at and move windows to.
+	market.buy_buttons["monitor2"].pressed.emit()
+	await get_tree().process_frame
+	_check(main.second_desk != null and screen.screen2 != null and main.edge_right.visible, "second monitor appears after buying it")
+	screen.open_app("charts")
+	screen._move_btns["charts"].pressed.emit()
+	_check(screen.on_screen2 == "charts" and screen.charts.is_visible_in_tree() and main.looking_at == 2, "Charts moved to the second monitor and the view follows")
+	screen.open_app("helpdesk")
+	_check(screen.current_app == "helpdesk" and screen.charts.is_visible_in_tree(), "Helpdesk on screen 1 while Charts stays on screen 2")
+	screen.open_app("charts")
+	_check(main.looking_at == 2, "clicking an app on screen 2 looks there")
+	main.look_at_monitor(1)
+	screen._move_btns["charts"].pressed.emit()
+	_check(screen.on_screen2 == "" and screen.current_app == "charts", "moved back to the main monitor")
+	screen._move_btns["admin"].pressed.emit()
+	market.buy_buttons["monitor2"].pressed.emit()  # Put away.
+	await get_tree().process_frame
+	_check(main.second_desk == null and screen.on_screen2 == "" and screen._windows["admin"].get_parent() == screen._app_area, "putting the monitor away brings windows back")
+	screen.close_app("admin")
+	screen.close_app("charts")
 
 	# 10. Flow tickets: every scenario can be solved, and a wrong flow is caught.
 	var flow_app = screen.flows

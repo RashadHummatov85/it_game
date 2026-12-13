@@ -9,6 +9,7 @@ const SIZES := {
 	"clock": Vector2(110, 110),
 	"bookshelf": Vector2(150, 100),
 	"headphones": Vector2(170, 80),
+	"monitor2": Vector2(150, 110),
 }
 
 var kind := ""
@@ -38,6 +39,8 @@ func _draw() -> void:
 			_draw_duck()
 		"poster":
 			_draw_poster()
+		"monitor2":
+			_draw_monitor2()
 		"clock":
 			_draw_clock()
 		"bookshelf":
@@ -169,3 +172,16 @@ func _draw_headphones() -> void:
 		_rrect(Rect2(cx - 16, 38, 32, 28), 11, Color("#3c4043"))
 		_ellipse(Vector2(cx, 52), Vector2(9, 8), Color("#1a73e8"))
 		_ellipse(Vector2(cx - 2, 50), Vector2(3, 2.5), Color(1, 1, 1, 0.35))
+
+
+func _draw_monitor2() -> void:
+	# A small monitor with a stand, showing a blue "Display 2" screen.
+	draw_rect(Rect2(66, 80, 18, 18), Color("#2a2d31"))
+	draw_rect(Rect2(40, 96, 70, 8), Color("#202326"))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#1b1d20")
+	sb.set_corner_radius_all(6)
+	draw_style_box(sb, Rect2(4, 4, 142, 80))
+	draw_rect(Rect2(10, 10, 130, 68), Color("#1f3b57"))
+	draw_string(ThemeDB.fallback_font, Vector2(10, 50), "2", HORIZONTAL_ALIGNMENT_CENTER, 130, 26, Color("#c9d7e6"))
+	draw_circle(Vector2(136, 80), 1.6, Color("#34a853"))

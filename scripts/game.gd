@@ -34,6 +34,7 @@ const MARKET_ITEMS := {
 	"poster": {"name": "Nimbus poster", "description": "A framed company poster for the wall.", "price": 20.0},
 	"clock": {"name": "Wall clock", "description": "Shows the real time. Ticks quietly.", "price": 30.0},
 	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 45.0},
+	"monitor2": {"name": "Second monitor", "description": "A second screen to the right. Move the mouse to the right edge to look at it. (Free while testing.)", "price": 0.0},
 }
 
 ## Music albums for the player in the taskbar tray. Real songs, all CC0 (public domain) from
