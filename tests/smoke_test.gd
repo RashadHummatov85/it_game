@@ -306,6 +306,7 @@ func _ready() -> void:
 	screen.close_app("charts")
 	screen.close_app("email")
 	screen.close_app("arcade")
+	screen.close_app("settings")
 	_check(not screen.open_apps.has("charts") and screen.desktop.visible, "closing an app")
 
 	# Tray: quick settings popup with the music player and fullscreen.
@@ -335,7 +336,7 @@ func _ready() -> void:
 	_check(Game.MARKET_ITEMS.size() >= 6, "at least 6 market items")
 	for item_id in Game.MARKET_ITEMS:
 		var view = DeskItems.make_view(item_id)
-		_check(view != null and (DeskItems.SPOTS.has(item_id) or item_id == "monitor2" or Game.MARKET_ITEMS[item_id].get("group", "") in ["keyboard", "mouse"]), "%s has a picture and a desk spot" % item_id)
+		_check(view != null and (DeskItems.SPOTS.has(item_id) or item_id == "monitor2" or Game.MARKET_ITEMS[item_id].get("group", "") in ["keyboard", "mouse", "desk"]), "%s has a picture and a desk spot" % item_id)
 		view.free()
 
 	# Second monitor: free in the Market, adds a screen you can look at and move windows to.
@@ -542,6 +543,14 @@ func _ready() -> void:
 	Game.buy_item("mon_sticky")
 	await get_tree().process_frame
 	_check(main.desk_items.views.has("mon_webcam") and main.desk_items.views.has("mon_sticky"), "monitor add-ons show on the monitor")
+	Game.buy_item("desk_marble")
+	Game.buy_item("desk_glass")
+	_check(Game.placed_in_group("desk") == "desk_glass" and not Game.placed_items.has("desk_marble"), "one desk design at a time")
+	screen.open_app("settings")
+	screen.settings_app.wallpaper_buttons["aurora"].pressed.emit()
+	_check(Settings.wallpaper == "aurora" and screen.wallpaper.current() == "aurora", "Settings app changes the desktop background")
+	Settings.set_wallpaper("nimbus")
+	screen.close_app("settings")
 	_check(Game.price_of("rgb_keyboard") == 0.0 and Game.buy_item("rgb_keyboard") == "" and Game.placed_items.has("rgb_mouse") == false, "RGB keyboard is free while developing")
 
 	print("SMOKE TEST: %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))

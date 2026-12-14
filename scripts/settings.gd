@@ -8,7 +8,10 @@ const WINDOW_SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 
 var fullscreen := false
 var window_size_index := 0
 ## Order of the app buttons on the in-game taskbar (the player can drag them around).
-var taskbar_order: Array[String] = ["helpdesk", "admin", "charts", "flows", "market", "email", "arcade"]
+var taskbar_order: Array[String] = ["helpdesk", "admin", "charts", "flows", "market", "email", "arcade", "settings"]
+## In-game desktop background (see scripts/ui/wallpaper.gd).
+var wallpaper := "nimbus"
+signal wallpaper_changed
 var _loading := false
 
 
@@ -31,6 +34,7 @@ func load_settings() -> void:
 		Music.track_index = cfg.get_value("audio", "track", 0)
 		fullscreen = cfg.get_value("display", "fullscreen", false)
 		window_size_index = clampi(cfg.get_value("display", "window_size", 0), 0, WINDOW_SIZES.size() - 1)
+		wallpaper = cfg.get_value("game", "wallpaper", "nimbus")
 		var order: Array = cfg.get_value("game", "taskbar_order", [])
 		for id in taskbar_order:
 			if not order.has(id):
@@ -49,7 +53,14 @@ func save_settings() -> void:
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("display", "window_size", window_size_index)
 	cfg.set_value("game", "taskbar_order", Array(taskbar_order))
+	cfg.set_value("game", "wallpaper", wallpaper)
 	cfg.save(PATH)
+
+
+func set_wallpaper(id: String) -> void:
+	wallpaper = id
+	wallpaper_changed.emit()
+	save_settings()
 
 
 func set_fullscreen(on: bool) -> void:

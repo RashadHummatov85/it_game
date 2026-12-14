@@ -111,13 +111,75 @@ func _draw_office_window(r: Rect2) -> void:
 	draw_rect(Rect2(r.position.x - 8, r.end.y + 8, r.size.x + 16, 3), Color(0, 0, 0, 0.2))
 
 
+var force_desk := ""
+
+
 func _draw_desk() -> void:
-	draw_rect(Rect2(0, DESK_TOP, size.x, size.y - DESK_TOP), Color("#7a5230"))
-	draw_rect(Rect2(0, DESK_TOP, size.x, 6), Color("#946740"))
-	# Wood grain lines.
-	for i in 6:
-		var y := DESK_TOP + 22 + i * 19
-		draw_line(Vector2(0, y), Vector2(size.x, y + 4), Color(0, 0, 0, 0.08), 2)
+	var style: String = force_desk if use_force else Game.placed_in_group("desk")
+	var w := 1280.0 if use_force else size.x
+	var h := 720.0 - DESK_TOP if use_force else size.y - DESK_TOP
+	var top := Rect2(0, DESK_TOP, w, h)
+	match style:
+		"desk_white":
+			draw_rect(top, Color("#eceef1"))
+			draw_rect(Rect2(0, DESK_TOP, w, 5), Color("#aab0b8"))
+			draw_rect(Rect2(0, DESK_TOP + 5, w, 2), Color("#ffffff"))
+			for i in 3:  # Soft light reflections.
+				draw_line(Vector2(200 + i * 380, DESK_TOP + 20), Vector2(150 + i * 380, DESK_TOP + h), Color(1, 1, 1, 0.5), 18)
+		"desk_walnut":
+			draw_rect(top, Color("#4a2c1a"))
+			draw_rect(Rect2(0, DESK_TOP, w, 6), Color("#6b4029"))
+			for i in 9:
+				var y := DESK_TOP + 14 + i * 13
+				var pts := PackedVector2Array()
+				for k in 33:
+					pts.append(Vector2(k * w / 32.0, y + sin(k * 0.7 + i * 1.3) * 3.0))
+				draw_polyline(pts, Color(0, 0, 0, 0.18), 2)
+			_draw_ellipse(Vector2(340, DESK_TOP + 70), Vector2(26, 9), Color(0, 0, 0, 0.12))
+		"desk_bamboo":
+			draw_rect(top, Color("#d8b97c"))
+			var strip := 0.0
+			var i := 0
+			while strip < w:
+				var sw := 34.0 + (i * 13) % 14
+				draw_rect(Rect2(strip, DESK_TOP, sw, h), Color("#d2b070") if i % 2 == 0 else Color("#ddc086"))
+				draw_line(Vector2(strip, DESK_TOP), Vector2(strip, DESK_TOP + h), Color(0, 0, 0, 0.1), 1)
+				for k in 3:  # Bamboo knots.
+					var ky := DESK_TOP + 20 + fmod(i * 37.0 + k * 41.0, h - 20)
+					draw_line(Vector2(strip + 2, ky), Vector2(strip + sw - 2, ky), Color(0.45, 0.3, 0.1, 0.25), 2)
+				strip += sw
+				i += 1
+			draw_rect(Rect2(0, DESK_TOP, w, 5), Color("#b8955a"))
+		"desk_glass":
+			draw_rect(top, Color(0.16, 0.2, 0.26))
+			draw_rect(Rect2(0, DESK_TOP, w, 3), Color("#4fc3f7"))
+			draw_rect(Rect2(0, DESK_TOP + 3, w, 6), Color(0.3, 0.75, 1.0, 0.25))
+			for i in 4:
+				draw_line(Vector2(120 + i * 320, DESK_TOP + 10), Vector2(60 + i * 320, DESK_TOP + h), Color(1, 1, 1, 0.07), 26)
+		"desk_gaming":
+			draw_rect(top, Color("#141518"))
+			for x in range(0, int(w), 8):  # Carbon weave.
+				for y in range(int(DESK_TOP) + 10, int(DESK_TOP + h), 8):
+					if (x / 8 + y / 8) % 2 == 0:
+						draw_rect(Rect2(x, y, 8, 8), Color("#1b1c20"))
+			for x in range(0, int(w), 10):
+				draw_rect(Rect2(x, DESK_TOP, 10, 4), AccessoryView.rgb_at(x / w, _t))
+			draw_rect(Rect2(0, DESK_TOP + 4, w, 4), Color(1, 1, 1, 0.04))
+		"desk_marble":
+			draw_rect(top, Color("#f1efeb"))
+			for i in 7:
+				var pts := PackedVector2Array()
+				var x0 := fmod(i * 233.0, w)
+				for k in 12:
+					pts.append(Vector2(x0 + k * 22 + sin(k * 1.7 + i) * 14, DESK_TOP + k * (h / 11.0)))
+				draw_polyline(pts, Color(0.55, 0.55, 0.58, 0.35), 1.5)
+			draw_rect(Rect2(0, DESK_TOP, w, 5), Color("#d6d2ca"))
+		_:  # The standard wooden desk.
+			draw_rect(top, Color("#7a5230"))
+			draw_rect(Rect2(0, DESK_TOP, w, 6), Color("#946740"))
+			for i in 6:
+				var y := DESK_TOP + 22 + i * 19
+				draw_line(Vector2(0, y), Vector2(w, y + 4), Color(0, 0, 0, 0.08), 2)
 
 
 func _draw_monitor() -> void:

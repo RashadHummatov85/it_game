@@ -47,6 +47,13 @@ const MARKET_ITEMS := {
 	"mouse_vertical": {"name": "Vertical mouse", "description": "Tall ergonomic mouse you hold like a handshake.", "price": 18.0, "group": "mouse"},
 	"mouse_trackball": {"name": "Trackball", "description": "Roll the big red ball with your thumb. Very retro.", "price": 22.0, "group": "mouse"},
 	"mouse_slim": {"name": "Slim white mouse", "description": "Flat, white and silent, with a touch surface.", "price": 15.0, "group": "mouse"},
+	# Desk designs: the table itself. One at a time; putting it away brings back the old wooden desk.
+	"desk_white": {"name": "White studio desk", "description": "Clean white top with a thin steel edge.", "price": 40.0, "group": "desk"},
+	"desk_walnut": {"name": "Dark walnut desk", "description": "Rich dark wood with a deep grain.", "price": 45.0, "group": "desk"},
+	"desk_bamboo": {"name": "Bamboo desk", "description": "Light bamboo strips. Calm and natural.", "price": 35.0, "group": "desk"},
+	"desk_glass": {"name": "Glass desk", "description": "Smoked glass top with a soft blue edge light.", "price": 55.0, "group": "desk"},
+	"desk_gaming": {"name": "Gaming desk", "description": "Carbon black top with an RGB strip along the front.", "price": 60.0, "group": "desk"},
+	"desk_marble": {"name": "Marble desk", "description": "White marble with grey veins. Very fancy.", "price": 70.0, "group": "desk"},
 	# Monitor add-ons: they clip onto the monitor's frame.
 	"mon_webcam": {"name": "Webcam", "description": "Clips on top of the monitor. The little light blinks.", "price": 12.0, "group": "monitor"},
 	"mon_lightbar": {"name": "Monitor light bar", "description": "A lamp on top of the screen that lights your desk.", "price": 28.0, "group": "monitor"},
@@ -781,10 +788,10 @@ func place_item(item_id: String) -> void:
 		items_changed.emit()
 
 
-## Only one keyboard and one mouse at a time: placing one puts the other of its kind away.
+## Only one keyboard, mouse and desk at a time: placing one puts the other of its kind away.
 func _unplace_group(item_id: String) -> void:
 	var group: String = MARKET_ITEMS.get(item_id, {}).get("group", "")
-	if group in ["keyboard", "mouse"]:
+	if group in ["keyboard", "mouse", "desk"]:
 		for other in placed_items.duplicate():
 			if MARKET_ITEMS.get(other, {}).get("group", "") == group:
 				placed_items.erase(other)

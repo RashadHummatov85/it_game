@@ -2,7 +2,7 @@
 ## taskbar, quick app switching, toasts and the Mid chat bubble.
 ##
 ## Switching apps without Alt+Tab (which would leave the game):
-##   F1-F7        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market / Email / Byte Chase
+##   F1-F8        open Helpdesk / Workspace Admin / Charts / Flow Studio / Market / Email / Byte Chase / Settings
 ##   Ctrl+Tab     next open app (Ctrl+Shift+Tab: previous)
 ##   Esc          back to the desktop (on the desktop: pause menu)
 extends Control
@@ -19,6 +19,8 @@ const FlowApp = preload("res://scripts/apps/flow_app.gd")
 const MarketApp = preload("res://scripts/apps/market_app.gd")
 const EmailApp = preload("res://scripts/apps/email_app.gd")
 const ArcadeApp = preload("res://scripts/apps/arcade_app.gd")
+const SettingsApp = preload("res://scripts/apps/settings_app.gd")
+const Wallpaper = preload("res://scripts/ui/wallpaper.gd")
 const XpBar = preload("res://scripts/xp_bar.gd")
 const DesktopIcon = preload("res://scripts/desktop_icon.gd")
 const Tutorial = preload("res://scripts/ui/tutorial.gd")
@@ -33,6 +35,7 @@ const APPS := [
 	{"id": "market", "name": "Market", "key": KEY_F5, "color": Color("#a142f4"), "glyph": "$"},
 	{"id": "email", "name": "Email", "key": KEY_F6, "color": Color("#c5221f"), "glyph": "✉"},
 	{"id": "arcade", "name": "Byte Chase", "key": KEY_F7, "color": Color("#0b7a4b"), "glyph": "◆"},
+	{"id": "settings", "name": "Settings", "key": KEY_F8, "color": Color("#5f6368"), "glyph": "≡"},
 ]
 const MID_BUBBLE_TIME := 5.0
 const TASKBAR_H := 40.0
@@ -45,6 +48,8 @@ var flows: Control
 var market: Control
 var email: Control
 var arcade: Control
+var settings_app: Control
+var wallpaper: Control
 var xp_bar: Control
 var desktop: Control
 var current_app := ""  # "" = desktop
@@ -115,7 +120,8 @@ func _ready() -> void:
 	market = MarketApp.new()
 	email = EmailApp.new()
 	arcade = ArcadeApp.new()
-	var nodes := [helpdesk, admin, charts, flows, market, email, arcade]
+	settings_app = SettingsApp.new()
+	var nodes := [helpdesk, admin, charts, flows, market, email, arcade, settings_app]
 	for i in APPS.size():
 		var info: Dictionary = APPS[i]
 		_app_nodes[info["id"]] = nodes[i]
@@ -515,23 +521,13 @@ func _build_desktop(parent: Control) -> void:
 	desktop = Control.new()
 	desktop.set_anchors_preset(PRESET_FULL_RECT)
 	parent.add_child(desktop)
-	var wall := TextureRect.new()
-	var grad := Gradient.new()
-	grad.set_color(0, Color("#1e3c72"))
-	grad.set_color(1, Color("#2a9d8f"))
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.fill_from = Vector2(0, 0)
-	tex.fill_to = Vector2(1, 1)
-	wall.texture = tex
-	wall.stretch_mode = TextureRect.STRETCH_SCALE
-	wall.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	wall.set_anchors_preset(PRESET_FULL_RECT)
-	desktop.add_child(wall)
+	wallpaper = Wallpaper.new()
+	wallpaper.set_anchors_preset(PRESET_FULL_RECT)
+	desktop.add_child(wallpaper)
 	var brand := UI.label("Nimbus Corp  ·  IT Support", 26, Color(1, 1, 1, 0.25))
 	brand.position = Vector2(590, 14)
 	desktop.add_child(brand)
-	var hint := UI.label("Click an icon to open an app.   F1-F7: open apps   Ctrl+Tab: switch   Esc: desktop", 12, Color(1, 1, 1, 0.7))
+	var hint := UI.label("Click an icon to open an app.   F1-F8: open apps   Ctrl+Tab: switch   Esc: desktop", 12, Color(1, 1, 1, 0.7))
 	hint.position = Vector2(16, 450)
 	desktop.add_child(hint)
 	var grid := GridContainer.new()
@@ -781,7 +777,7 @@ func _build_tray() -> void:
 		_refresh_tray())
 	v.add_child(fullscreen_btn)
 
-	var tips := UI.label("Tip: Ctrl+Tab switches apps, F1-F7 open them.", 11, Color("#9aa0a6"))
+	var tips := UI.label("Tip: Ctrl+Tab switches apps, F1-F8 open them.", 11, Color("#9aa0a6"))
 	v.add_child(tips)
 	add_child(tray)
 

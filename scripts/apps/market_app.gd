@@ -55,6 +55,7 @@ func _ready() -> void:
 	for album_id in Game.ALBUMS:
 		albums.add_child(_album_card(album_id))
 	for section in [["", "Desk accessories", "They appear on your desk. Click one there to put it away."],
+			["desk", "Desks", "Change the whole table. Put it away to get the old wooden desk back."],
 			["keyboard", "Keyboards", "Only one keyboard on the desk at a time: placing one puts the other away."],
 			["mouse", "Mice", "Only one mouse at a time, too."],
 			["monitor", "Monitor add-ons", "They clip onto your monitor's frame."]]:

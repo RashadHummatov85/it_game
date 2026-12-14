@@ -48,7 +48,7 @@ static func make_view(item_id: String) -> Control:
 	match item_id:
 		"cat":
 			return CatView.new()
-	if Game.MARKET_ITEMS.get(item_id, {}).get("group", "") in ["keyboard", "mouse"]:
+	if Game.MARKET_ITEMS.get(item_id, {}).get("group", "") in ["keyboard", "mouse", "desk"]:
 		var g := GearPreview.new()
 		g.item = item_id
 		g.custom_minimum_size = GearPreview.base_size_for(item_id)

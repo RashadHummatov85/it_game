@@ -254,7 +254,7 @@ func _build_rules_box() -> void:
 		+ "[b]Ask Mid[/b]: safe. If it's right, Farid sends it and you get the normal XP. If not, he tells you what to fix.\n"
 		+ "[b]Reply to customer[/b] yourself: risky. Right = [b]%sx XP[/b]. Wrong = the ticket fails and you lose %sx XP.\n\n"
 		+ "You also earn %s for every minute you play. Spend it in the [b]Market[/b].\n\n"
-		+ "[b]Switching apps[/b]: click the icons on the desktop or the taskbar, or use [b]F1-F7[/b], [b]Ctrl+Tab[/b] to flip between open apps, and [b]Esc[/b] for the desktop."
+		+ "[b]Switching apps[/b]: click the icons on the desktop or the taskbar, or use [b]F1-F8[/b], [b]Ctrl+Tab[/b] to flip between open apps, and [b]Esc[/b] for the desktop."
 	) % [Game.AUTO_REPLY_LIMIT, a["five"], a["four"], a["xp_per_star"], c["five"], c["four"], c["xp_per_star"],
 		f["five"], f["four"], f["xp_per_star"], Game.DIRECT_REPLY_MULTIPLIER, Game.DIRECT_REPLY_MULTIPLIER, Game.format_money(Game.CENTS_PER_MINUTE)]
 	var ok := UI.button("OK, let's start")
