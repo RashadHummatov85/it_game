@@ -34,12 +34,13 @@ func _ready() -> void:
 	volume_slider.value_changed.connect(func(x): Music.set_volume(x))
 	grid.add_child(volume_slider)
 
-	grid.add_child(_label("Mute music"))
+	grid.add_child(_label("Play music"))
 	mute_check = _toggle()
+	mute_check.tooltip_text = "Plays the albums you bought in the Market."
 	mute_check.toggled.connect(func(on):
-		if on != Music.muted:
-			Music.toggle_mute()
-		_toggle_text(mute_check))
+		if on != Music.is_playing():
+			Music.toggle_play()
+		refresh())
 	grid.add_child(mute_check)
 
 	grid.add_child(_label("Fullscreen"))
@@ -64,7 +65,7 @@ func _ready() -> void:
 	keys.add_theme_color_override("font_color", Style.MUTED)
 	keys.text = (
 		"Mouse: click desktop icons, buttons and tickets; drag blocks in Flow Studio\n"
-		+ "F1-F5: open Helpdesk / Admin / Charts / Flow Studio / Market\n"
+		+ "F1-F8: open Helpdesk / Admin / Charts / Flow Studio / Market / Email / Byte Chase / Settings\n"
 		+ "Ctrl+Tab (Ctrl+Shift+Tab): switch between open apps\n"
 		+ "Esc: close the app to the desktop; on the desktop, open this menu\n"
 		+ "F9: new ticket right away (testing)"
@@ -79,7 +80,10 @@ func _ready() -> void:
 
 func refresh() -> void:
 	volume_slider.set_value_no_signal(Music.volume)
-	mute_check.set_pressed_no_signal(Music.muted)
+	mute_check.set_pressed_no_signal(Music.is_playing())
+	mute_check.disabled = not Music.has_music()
+	if not Music.has_music():
+		mute_check.tooltip_text = "Buy a music album in the Market first."
 	fullscreen_check.set_pressed_no_signal(Settings.fullscreen)
 	size_option.select(Settings.window_size_index)
 	size_option.disabled = Settings.fullscreen

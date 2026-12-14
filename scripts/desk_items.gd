@@ -5,6 +5,7 @@ extends Control
 const UI = preload("res://scripts/ui_kit.gd")
 const CatView = preload("res://scripts/accessories/cat_view.gd")
 const AccessoryView = preload("res://scripts/accessories/accessory_view.gd")
+const GearPreview = preload("res://scripts/accessories/gear_preview.gd")
 
 ## Accessory id -> where its top-left corner goes on the 1280x720 desk.
 const SPOTS := {
@@ -14,6 +15,10 @@ const SPOTS := {
 	"poster": Vector2(32, 272),
 	"clock": Vector2(1145, 70),
 	"bookshelf": Vector2(1120, 250),
+	"mon_webcam": Vector2(236, 1),
+	"mon_lightbar": Vector2(490, 0),
+	"mon_figure": Vector2(1094, 372),
+	"mon_sticky": Vector2(138, 440),
 }
 
 var views := {}  # item id -> Control
@@ -43,6 +48,11 @@ static func make_view(item_id: String) -> Control:
 	match item_id:
 		"cat":
 			return CatView.new()
+	if Game.MARKET_ITEMS.get(item_id, {}).get("group", "") in ["keyboard", "mouse", "desk"]:
+		var g := GearPreview.new()
+		g.item = item_id
+		g.custom_minimum_size = GearPreview.base_size_for(item_id)
+		return g
 	if AccessoryView.SIZES.has(item_id):
 		var v := AccessoryView.new()
 		v.kind = item_id

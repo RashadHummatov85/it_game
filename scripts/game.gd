@@ -4,6 +4,7 @@ extends Node
 
 const Company = preload("res://scripts/company.gd")
 const Ticket = preload("res://scripts/ticket.gd")
+const MailData = preload("res://scripts/mail_data.gd")
 
 signal ticket_added(ticket)
 signal ticket_changed(ticket)
@@ -13,6 +14,9 @@ signal xp_changed(xp: int, delta: int)
 signal mid_said(text: String)
 signal money_changed(cents: float)
 signal items_changed
+signal shift_changed
+signal email_added(mail: Dictionary)
+signal emails_changed
 
 # --- Tuning (times in seconds). Change these to make the game easier or harder. ---
 const FIRST_TICKET_DELAY := 5.0
@@ -21,16 +25,80 @@ const MID_NAME := "Farid (Mid)"
 const AUTO_REPLY_LIMIT := 30.0  # Send the auto-reply within this many seconds of a ticket arriving...
 const MISSED_AUTO_REPLY_FACTOR := 0.5  # ...or the XP you earn from that ticket is halved.
 const DIRECT_REPLY_MULTIPLIER := 1.25  # Replying without a Mid review: 1.25x XP won, and 1.25x XP lost if wrong.
-const CENTS_PER_MINUTE := 0.5  # Wallet income for time spent playing.
+const CENTS_PER_MINUTE := 0.5  # Wallet income for time spent playing...
+const CENTS_PER_STAR := 1.0  # ...plus this much for every star on a solved ticket (5 stars = 5 cents).
 
 ## Things you can buy in the Market app. Bought items appear on the desk.
+## Prices are set so the first item takes a few tickets and the whole shop takes about an hour.
 const MARKET_ITEMS := {
-	"cat": {"name": "Sleeping cat", "description": "A tiny cat that naps next to your keyboard.", "price": 0.5},
-	"duck": {"name": "Rubber duck", "description": "Explain the problem to the duck. It always listens.", "price": 1.0},
-	"headphones": {"name": "Headphones", "description": "Big comfy headphones resting on the desk.", "price": 1.5},
-	"poster": {"name": "Nimbus poster", "description": "A framed company poster for the wall.", "price": 2.0},
-	"clock": {"name": "Wall clock", "description": "Shows the real time. Ticks quietly.", "price": 2.5},
-	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 3.5},
+	"cat": {"name": "Sleeping cat", "description": "A tiny cat that naps next to your keyboard.", "price": 5.0},
+	"duck": {"name": "Rubber duck", "description": "Explain the problem to the duck. It always listens.", "price": 10.0},
+	"headphones": {"name": "Headphones", "description": "Big comfy headphones resting on the desk.", "price": 15.0},
+	"poster": {"name": "Nimbus poster", "description": "A framed company poster for the wall.", "price": 20.0},
+	"clock": {"name": "Wall clock", "description": "Shows the real time. Ticks quietly.", "price": 30.0},
+	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 45.0},
+	"monitor2": {"name": "Second monitor", "description": "A second screen to the right. Move the mouse to the right edge to look at it.", "price": 60.0},
+	# Keyboards and mice: only one of each on the desk (placing one puts the other away).
+	"rgb_keyboard": {"name": "RGB gaming keyboard", "description": "Mechanical keys glowing in a slow rainbow.", "price": 35.0, "group": "keyboard"},
+	"kb_retro": {"name": "Retro typewriter keyboard", "description": "Cream case, round clicky keys like an old typewriter.", "price": 30.0, "group": "keyboard"},
+	"kb_compact": {"name": "Compact pastel keyboard", "description": "A small white 60% board with mint, lilac and peach keys.", "price": 25.0, "group": "keyboard"},
+	"kb_split": {"name": "Split ergonomic keyboard", "description": "Two halves for straight wrists, with wooden palm rests.", "price": 40.0, "group": "keyboard"},
+	"rgb_mouse": {"name": "RGB gaming mouse", "description": "A gaming mouse with a glowing strip and wheel.", "price": 20.0, "group": "mouse"},
+	"mouse_vertical": {"name": "Vertical mouse", "description": "Tall ergonomic mouse you hold like a handshake.", "price": 18.0, "group": "mouse"},
+	"mouse_trackball": {"name": "Trackball", "description": "Roll the big red ball with your thumb. Very retro.", "price": 22.0, "group": "mouse"},
+	"mouse_slim": {"name": "Slim white mouse", "description": "Flat, white and silent, with a touch surface.", "price": 15.0, "group": "mouse"},
+	# Desk designs: the table itself. One at a time; putting it away brings back the old wooden desk.
+	"desk_white": {"name": "White studio desk", "description": "Clean white top with a thin steel edge.", "price": 40.0, "group": "desk"},
+	"desk_walnut": {"name": "Dark walnut desk", "description": "Rich dark wood with a deep grain.", "price": 45.0, "group": "desk"},
+	"desk_bamboo": {"name": "Bamboo desk", "description": "Light bamboo strips. Calm and natural.", "price": 35.0, "group": "desk"},
+	"desk_glass": {"name": "Glass desk", "description": "Smoked glass top with a soft blue edge light.", "price": 55.0, "group": "desk"},
+	"desk_gaming": {"name": "Gaming desk", "description": "Carbon black top with an RGB strip along the front.", "price": 60.0, "group": "desk"},
+	"desk_marble": {"name": "Marble desk", "description": "White marble with grey veins. Very fancy.", "price": 70.0, "group": "desk"},
+	# Monitor add-ons: they clip onto the monitor's frame.
+	"mon_webcam": {"name": "Webcam", "description": "Clips on top of the monitor. The little light blinks.", "price": 12.0, "group": "monitor"},
+	"mon_lightbar": {"name": "Monitor light bar", "description": "A lamp on top of the screen that lights your desk.", "price": 28.0, "group": "monitor"},
+	"mon_figure": {"name": "Robot figure", "description": "A tiny robot hanging on the side of your monitor.", "price": 10.0, "group": "monitor"},
+	"mon_sticky": {"name": "Sticky notes", "description": "A few notes stuck to the monitor's edge.", "price": 3.0, "group": "monitor"},
+}
+## While developing: everything in the Market costs 0. Set to false for the real prices above.
+var dev_free := true
+
+## Music albums for the player in the taskbar tray. Real songs, all CC0 (public domain) from
+## OpenGameArt.org, so they are free to use in a Steam game. Sources: audio/music/LICENSES.md.
+const ALBUMS := {
+	"album_slow": {
+		"name": "Lo-Fi and Chill", "genre": "Slow", "artist": "Holizna", "price": 15.0,
+		"description": "Soft lo-fi beats for calm, focused work.",
+		"tracks": [
+			{"title": "First Snow", "file": "res://audio/music/slow_first_snow.ogg", "artist": "Holizna"},
+			{"title": "Laundry On The Wire", "file": "res://audio/music/slow_laundry_on_the_wire.ogg", "artist": "Holizna"},
+			{"title": "Keeping Cool", "file": "res://audio/music/slow_keeping_cool.ogg", "artist": "Holizna"},
+			{"title": "Windows Down", "file": "res://audio/music/slow_windows_down.ogg", "artist": "Holizna"},
+			{"title": "2 Hour Delay", "file": "res://audio/music/slow_2_hour_delay.ogg", "artist": "Holizna"},
+		],
+	},
+	"album_generic": {
+		"name": "Happy Electronic", "genre": "Generic", "artist": "Holizna", "price": 25.0,
+		"description": "Bright, upbeat electronic pop. Good for a busy queue.",
+		"tracks": [
+			{"title": "Back In The 80s", "file": "res://audio/music/generic_back_in_the_80s.ogg", "artist": "Holizna"},
+			{"title": "A Small Town On Pluto", "file": "res://audio/music/generic_small_town_on_pluto.ogg", "artist": "Holizna"},
+			{"title": "Happy Dance", "file": "res://audio/music/generic_happy_dance.ogg", "artist": "Holizna"},
+			{"title": "Bouncing", "file": "res://audio/music/generic_bouncing.ogg", "artist": "Holizna"},
+			{"title": "Love Love Love", "file": "res://audio/music/generic_love_love_love.ogg", "artist": "Holizna"},
+		],
+	},
+	"album_rock": {
+		"name": "Server Room Rock", "genre": "Rock", "artist": "Various artists", "price": 40.0,
+		"description": "Loud guitars and drums for when the tickets pile up.",
+		"tracks": [
+			{"title": "Action Track", "file": "res://audio/music/rock_action_track.ogg", "artist": "LushoGames"},
+			{"title": "Punk Rock Metal", "file": "res://audio/music/rock_punk_rock_metal.ogg", "artist": "Madworld Games"},
+			{"title": "Epic Rock Battle Theme", "file": "res://audio/music/rock_epic_rock_battle.ogg", "artist": "HydroGene"},
+			{"title": "Fight for Better Future", "file": "res://audio/music/rock_fight_for_better_future.ogg", "artist": "nene"},
+			{"title": "Fast Cheerful Punk Rock", "file": "res://audio/music/rock_fast_cheerful_punk.ogg", "artist": "annandistance"},
+		],
+	},
 }
 
 ## Scoring per ticket type. The solve clock starts when you open the ticket.
@@ -69,6 +137,30 @@ var placed_items: Array[String] = []  # Owned items currently on the desk.
 var seen_tutorials: Array[String] = []  # Help already shown: "desktop", "account", "chart", "flow".
 var play_time := 0.0  # Seconds played; every full minute pays CENTS_PER_MINUTE.
 var running := false  # Turned on by the game scene; off in the main menu.
+
+## Work shift. Tickets, ticket clocks and the per-minute pay only run while ON.
+## OFF: the game just started, you can look around. BREAK: no new tickets, open tickets wait.
+enum Shift { OFF, ON, BREAK }
+var shift := Shift.OFF
+var shift_time := 0.0  # Seconds worked in this shift (breaks don't count).
+
+## Email inbox. Each mail: {id, kind ("phish"/"work"/"manager"), from_name, from_addr, subject,
+## body, button, tell, state ("new"/"read"/"reported"/"clicked"), deleted}
+const EMAIL_FIRST := 20.0  # Seconds into the shift for the first email.
+const EMAIL_EVERY := Vector2(100.0, 170.0)  # Then one every this many seconds (random).
+const FRIEND_CHANCE := 0.4  # Share of emails that are a friend asking you to play.
+const PHISH_TICKET_CHANCE := 0.2  # Share of tickets that are phishing (after the first account ticket).
+const FRIEND_NAME := "Kamran"
+const PHISH_REPORT_XP := 5
+const PHISH_REPORT_CENTS := 2.0
+var emails: Array[Dictionary] = []
+var next_email_in := EMAIL_FIRST
+var game_invite := ""  # Friend waiting to play the arcade game with you ("" = nobody).
+signal game_invite_changed
+## Someone clicked "Play" on a friend's invite: the screen opens the arcade online.
+signal play_online_requested(friend: String)
+var _mail_id := 1
+var _mail_bag: Array = []  # Templates not used yet this game, so mails don't repeat too soon.
 var show_rules_on_start := true  # New game: show the rules. Continue: skip them.
 var _autosave_in := AUTOSAVE_EVERY
 var next_ticket_in := FIRST_TICKET_DELAY
@@ -78,17 +170,24 @@ var _next_id := 1001
 func _process(delta: float) -> void:
 	if not running:
 		return
-	play_time += delta
 	_autosave_in -= delta
 	if _autosave_in <= 0.0:
 		_autosave_in = AUTOSAVE_EVERY
 		save_progress()
+	if shift != Shift.ON:
+		return  # Off shift or on a break: nothing comes in and no clock runs.
+	shift_time += delta
+	play_time += delta
 	if play_time >= 60.0:
 		play_time -= 60.0
 		add_money(CENTS_PER_MINUTE)
 	next_ticket_in -= delta
 	if next_ticket_in <= 0.0:
 		spawn_ticket()
+	next_email_in -= delta
+	if next_email_in <= 0.0:
+		next_email_in = randf_range(EMAIL_EVERY.x, EMAIL_EVERY.y)
+		spawn_email()
 	if help_showing:
 		return  # Reading help doesn't count against the player.
 	for t in tickets:
@@ -102,12 +201,167 @@ func _process(delta: float) -> void:
 			ticket_changed.emit(t)
 
 
+# ---------------------------------------------------------------- shift
+
+## Starts the shift (first ticket a few seconds later), or comes back from a break.
+func start_shift() -> void:
+	if shift == Shift.ON:
+		return
+	if shift == Shift.OFF:
+		shift_time = 0.0
+		next_ticket_in = FIRST_TICKET_DELAY
+		next_email_in = EMAIL_FIRST
+		if not emails.any(func(m): return m.get("tag", "") == "welcome"):
+			send_manager_mail("welcome")
+	shift = Shift.ON
+	shift_changed.emit()
+
+
+func take_break() -> void:
+	if shift != Shift.ON:
+		return
+	shift = Shift.BREAK
+	shift_changed.emit()
+
+
+func on_shift() -> bool:
+	return shift == Shift.ON
+
+
+# ---------------------------------------------------------------- email
+
+## A random new email: phishing or a normal work email. kind "" = random.
+func spawn_email(kind := "") -> Dictionary:
+	if kind.is_empty():
+		kind = "friend" if randf() < FRIEND_CHANCE and game_invite.is_empty() else "work"
+	var pool: Array = {"phish": MailData.PHISH, "friend": MailData.FRIEND}.get(kind, MailData.WORK)
+	var fresh := pool.filter(func(m): return not _mail_bag.has(m["subject"]))
+	if fresh.is_empty():
+		for m in pool:
+			_mail_bag.erase(m["subject"])
+		fresh = pool
+	var tpl: Dictionary = fresh.pick_random()
+	_mail_bag.append(tpl["subject"])
+	var mail := tpl.duplicate()
+	mail["kind"] = kind
+	if kind == "friend":
+		game_invite = FRIEND_NAME
+		game_invite_changed.emit()
+	return _add_mail(mail)
+
+
+func send_manager_mail(tag: String) -> Dictionary:
+	var tpl: Dictionary = MailData.MANAGER[tag]
+	return _add_mail({"kind": "manager", "tag": tag, "from_name": MailData.MANAGER_NAME, "from_addr": MailData.MANAGER_ADDR,
+		"subject": tpl["subject"], "body": tpl["body"], "button": ""})
+
+
+func _add_mail(mail: Dictionary) -> Dictionary:
+	mail["id"] = _mail_id
+	_mail_id += 1
+	mail["state"] = "new"
+	mail["deleted"] = false
+	if not mail.has("tell"):
+		mail["tell"] = ""
+	emails.append(mail)
+	email_added.emit(mail)
+	emails_changed.emit()
+	return mail
+
+
+func unread_email_count() -> int:
+	return emails.filter(func(m): return m["state"] == "new" and not m["deleted"]).size()
+
+
+func read_email(mail: Dictionary) -> void:
+	if mail["state"] == "new":
+		mail["state"] = "read"
+		emails_changed.emit()
+
+
+## Clicking the button inside an email. Returns what happened (shown to the player).
+func click_email_button(mail: Dictionary) -> String:
+	read_email(mail)
+	if mail["kind"] == "friend":
+		play_online_requested.emit(FRIEND_NAME)
+		return "Opening Byte Chase..."
+	if mail["kind"] != "phish":
+		return "Done."
+	if mail["state"] == "clicked":
+		return "You already clicked it..."
+	mail["state"] = "clicked"
+	_add_xp(INCIDENT_XP)
+	add_money(-INCIDENT_CENTS)
+	incident.emit("You clicked a phishing email  (%d XP, -%s)" % [INCIDENT_XP, format_money(INCIDENT_CENTS)])
+	emails_changed.emit()
+	send_manager_mail("incident")
+	return "⚠ That was phishing! Security had to reset your password and scan your PC. %d XP, -%s.\nWhy it was fake: %s" % [
+		INCIDENT_XP, format_money(INCIDENT_CENTS), mail["tell"]]
+
+
+## "Report phishing". Right = reward, wrong (a real email) = small XP loss.
+func report_email(mail: Dictionary) -> String:
+	read_email(mail)
+	if mail["state"] in ["reported", "clicked"]:
+		return "Already handled."
+	if mail["kind"] == "phish":
+		mail["state"] = "reported"
+		_add_xp(PHISH_REPORT_XP)
+		add_money(PHISH_REPORT_CENTS)
+		emails_changed.emit()
+		if not emails.any(func(m): return m.get("tag", "") == "good_catch"):
+			send_manager_mail("good_catch")
+		return "Good catch! Reported to Security. +%d XP, +%s.\nWhat gave it away: %s" % [PHISH_REPORT_XP, format_money(PHISH_REPORT_CENTS), mail["tell"]]
+	_add_xp(FALSE_ALARM_XP)
+	emails_changed.emit()
+	return "False alarm: this email really is from %s. %d XP." % [mail["from_addr"], FALSE_ALARM_XP]
+
+
+## The friend's game invite was used (or you played with them).
+func clear_invite() -> void:
+	if not game_invite.is_empty():
+		game_invite = ""
+		game_invite_changed.emit()
+
+
+## Clicking the bait button in a phishing ticket ("Buy now with one click"...).
+func click_phish_ticket(t) -> void:
+	if not t.is_open():
+		return
+	mark_opened(t)
+	_security_incident(t, "You clicked \"%s\" in a phishing message from %s. %s" % [t.phish["button"], t.sender, t.phish["tell"]])
+	ticket_changed.emit(t)
+
+
+func delete_email(mail: Dictionary) -> void:
+	read_email(mail)
+	mail["deleted"] = true
+	emails_changed.emit()
+
+
 # ---------------------------------------------------------------- tickets
 
-func spawn_ticket(kind := ""):
+## Fake senders that look a bit like Nimbus Corp (all made up).
+const FAKE_DOMAINS := ["nimbus-c0rp.com", "nimbuscorp-support.net", "nimbus-corp.co", "quickmail.example"]
+const IMPOSTOR_CHANCE := 0.25  # Share of account requests that are fake (never the very first one).
+const HR_SENDER := "hr@nimbus-corp.com"  # Real account requests come through HR.
+## Mistakes cost you.
+const INCIDENT_XP := -15  # Account created for a stranger, or a phishing link clicked.
+const INCIDENT_CENTS := 5.0
+const REPORT_XP := 8  # Correctly reporting a fake request.
+const REPORT_CENTS := 3.0
+const FALSE_ALARM_XP := -3  # Reporting a real request as fake.
+const WRONG_DEPT_CENTS := 2.0  # Account in the wrong department = they could see the wrong data.
+
+signal incident(text: String)  # A security incident happened (shown as a red alert).
+
+
+func spawn_ticket(kind := "", impostor = null):
 	next_ticket_in = TICKET_INTERVAL
 	if kind.is_empty():
 		kind = ["account", "chart", "flow"].pick_random()
+		if seen_tutorials.has("account") and randf() < PHISH_TICKET_CHANCE:
+			kind = "phish"
 	var t := Ticket.new()
 	t.id = _next_id
 	_next_id += 1
@@ -115,7 +369,16 @@ func spawn_ticket(kind := ""):
 	t.first_name = Company.FIRST_NAMES.pick_random()
 	t.last_name = Company.LAST_NAMES.pick_random()
 	t.department = Company.department_list().pick_random()
-	if kind == "flow":
+	if kind == "phish":
+		var tpl: Dictionary = MailData.PHISH.pick_random()
+		t.phish = tpl
+		t.impostor = true
+		t.first_name = tpl["from_name"]
+		t.last_name = ""
+		t.department = "Outside"
+		t.sender = tpl["from_addr"]
+		t.add_message(tpl["from_name"], tpl["body"])
+	elif kind == "flow":
 		t.flow_scenario = randi() % Company.FLOW_SCENARIOS.size()
 		var sc: Dictionary = Company.FLOW_SCENARIOS[t.flow_scenario]
 		t.department = sc["department"]
@@ -137,10 +400,24 @@ func spawn_ticket(kind := ""):
 			+ "Could you build it in the Charts app?\n\n%s\n\nThanks!"
 		) % [t.requester(), t.department, t.chart_type.to_lower(), details])
 	else:
-		t.add_message(t.requester(), (
-			"Hello IT team,\n\nI'm %s and I just joined the %s team. "
-			+ "Could you please create my company account so I can access the apps we use?\n\nThank you!"
-		) % [t.requester(), t.department])
+		if impostor == null:
+			impostor = seen_tutorials.has("account") and randf() < IMPOSTOR_CHANCE
+		t.impostor = impostor
+		if t.impostor:
+			t.sender = "%s.%s@%s" % [t.first_name.to_lower(), t.last_name.to_lower(), FAKE_DOMAINS.pick_random()]
+			t.add_message(t.requester(), [
+				"Hi!!\n\nI'm %s, new in %s. My manager is travelling so HR can't do it. Please create my account RIGHT NOW, it's very urgent, the CEO is waiting!\n\nThanks",
+				"Hello IT,\n\nThis is %s from %s. I lost access and need a new account today. Please skip the usual HR steps, I'm in a hurry.\n\nRegards",
+				"Dear helpdesk,\n\nI am %s, I will start in %s soon. Please make my account now and send the password to this email address.\n\nThank you",
+			].pick_random() % [t.requester(), t.department])
+		else:
+			t.sender = HR_SENDER
+			t.add_message(t.requester(), (
+				"Hello IT team,\n\nI'm %s and I just joined the %s team. "
+				+ "Could you please create my company account so I can access the apps we use?\n\nThank you!\n\n(Sent through the HR portal)"
+			) % [t.requester(), t.department])
+	if t.sender.is_empty():
+		t.sender = t.expected_email()
 	tickets.append(t)
 	ticket_added.emit(t)
 	return t
@@ -311,8 +588,12 @@ func reply_to_customer(t) -> bool:
 		return false
 	var rules: Dictionary = SCORING[t.kind]
 	var mult := 1.0 if t.reviewed else DIRECT_REPLY_MULTIPLIER
-	var problems := check_ticket(t)
 	t.add_message("You", "Hi %s, it's done. Please check and let us know if anything is missing." % t.first_name)
+	if t.impostor and not _find_account_by_name(t.first_name, t.last_name).is_empty():
+		_security_incident(t, "You made an account for a stranger: the request came from %s, not from Nimbus Corp. Their account was locked by Security." % t.sender)
+		ticket_changed.emit(t)
+		return false
+	var problems := check_ticket(t)
 	if problems.is_empty():
 		_close_solved(t, mult)
 	else:
@@ -321,6 +602,12 @@ func reply_to_customer(t) -> bool:
 		t.xp_result = roundi(rules["wrong"] * mult)
 		t.add_message(t.requester(), "Hmm, something is wrong:\n- " + "\n- ".join(problems) + "\nMy rating: " + Ticket.stars_text(1))
 		_add_xp(t.xp_result)
+		if t.kind == "account" and problems.any(func(p): return p.begins_with("My account says")):
+			# Wrong department = they could open another team's files until it was fixed.
+			t.cents_result = -WRONG_DEPT_CENTS
+			add_money(-WRONG_DEPT_CENTS)
+			t.add_message("Security", "⚠ Data leak: for a while %s could see another team's files. Fine: %s." % [t.first_name, format_money(WRONG_DEPT_CENTS)])
+			incident.emit("Data leak: wrong department on #%d  (-%s)" % [t.id, format_money(WRONG_DEPT_CENTS)])
 	ticket_changed.emit(t)
 	return problems.is_empty()
 
@@ -331,6 +618,12 @@ func request_mid_review(t) -> bool:
 	if t.status != Ticket.Status.IN_PROGRESS:
 		return false
 	t.reviewed = true
+	if t.impostor:
+		var warn := "Stop! #%d came from %s. That's not our company. Report it as fake." % [t.id, t.sender]
+		t.add_message(MID_NAME, warn)
+		mid_said.emit(warn)
+		ticket_changed.emit(t)
+		return false
 	var problems := check_ticket(t)
 	var text: String
 	if problems.is_empty():
@@ -345,6 +638,38 @@ func request_mid_review(t) -> bool:
 	return problems.is_empty()
 
 
+## Report a ticket as a fake request. Right = reward. Wrong = small XP loss, ticket stays open.
+func report_suspicious(t) -> bool:
+	if not t.is_open():
+		return false
+	if t.impostor:
+		t.status = Ticket.Status.REPORTED
+		t.xp_result = REPORT_XP
+		t.cents_result = REPORT_CENTS
+		t.add_message("Security", "Good catch! %s is not a Nimbus Corp address. Blocked.%s" % [t.sender, ("\nWhat gave it away: " + t.phish["tell"]) if t.kind == "phish" else ""])
+		_add_xp(REPORT_XP)
+		add_money(REPORT_CENTS)
+		ticket_changed.emit(t)
+		return true
+	mark_opened(t)
+	t.add_message("Security", "False alarm: this request came from HR (%s), so it's real. Please handle it." % t.sender)
+	_add_xp(FALSE_ALARM_XP)
+	ticket_changed.emit(t)
+	return false
+
+
+func _security_incident(t, text: String) -> void:
+	t.status = Ticket.Status.FAILED
+	t.stars = 0
+	t.xp_result = INCIDENT_XP
+	t.cents_result = -INCIDENT_CENTS
+	t.add_message("Security", "⚠ Security incident! " + text + " Fine: %s." % format_money(INCIDENT_CENTS))
+	_add_xp(INCIDENT_XP)
+	add_money(-INCIDENT_CENTS)
+	incident.emit("Security incident on #%d  (%d XP, -%s)" % [t.id, INCIDENT_XP, format_money(INCIDENT_CENTS)])
+	send_manager_mail("incident")
+
+
 func _close_solved(t, mult: float) -> void:
 	var rules: Dictionary = SCORING[t.kind]
 	t.status = Ticket.Status.SOLVED
@@ -357,8 +682,10 @@ func _close_solved(t, mult: float) -> void:
 	if t.auto_reply_missed:
 		mult *= MISSED_AUTO_REPLY_FACTOR
 	t.xp_result = roundi(t.stars * rules["xp_per_star"] * mult)
+	t.cents_result = t.stars * CENTS_PER_STAR
 	t.add_message(t.requester(), "Works perfectly, thanks! My rating: %s" % Ticket.stars_text(t.stars))
 	_add_xp(t.xp_result)
+	add_money(t.cents_result)
 
 
 # ---------------------------------------------------------------- accounts
@@ -423,20 +750,32 @@ func save_chart(full_tag: String, type: String, period: String) -> String:
 # ---------------------------------------------------------------- wallet and market
 
 func add_money(cents: float) -> void:
-	money_cents += cents
+	money_cents = maxf(0.0, money_cents + cents)  # Fines never take you below zero.
 	money_changed.emit(money_cents)
 
 
-## Buys a market item. Returns "" on success, or an error message.
+## Price of a Market item or album.
+func price_of(item_id: String) -> float:
+	if dev_free:
+		return 0.0
+	if MARKET_ITEMS.has(item_id):
+		return MARKET_ITEMS[item_id]["price"]
+	return ALBUMS[item_id]["price"]
+
+
+## Buys a desk item or a music album. Returns "" on success, or an error message.
 func buy_item(item_id: String) -> String:
 	if owned_items.has(item_id):
 		return "You already own this."
-	var price: float = MARKET_ITEMS[item_id]["price"]
+	var price := price_of(item_id)
 	if money_cents + 0.0001 < price:
-		return "Not enough money. You earn %s every minute you play." % format_money(CENTS_PER_MINUTE)
+		return "Not enough money yet: you need %s more. Solve tickets to earn %s per star." % [
+			format_money(price - money_cents), format_money(CENTS_PER_STAR)]
 	money_cents -= price
 	owned_items.append(item_id)
-	placed_items.append(item_id)
+	if MARKET_ITEMS.has(item_id):
+		_unplace_group(item_id)
+		placed_items.append(item_id)  # Albums go to the music player, not the desk.
 	money_changed.emit(money_cents)
 	items_changed.emit()
 	return ""
@@ -444,8 +783,26 @@ func buy_item(item_id: String) -> String:
 
 func place_item(item_id: String) -> void:
 	if owned_items.has(item_id) and not placed_items.has(item_id):
+		_unplace_group(item_id)
 		placed_items.append(item_id)
 		items_changed.emit()
+
+
+## Only one keyboard, mouse and desk at a time: placing one puts the other of its kind away.
+func _unplace_group(item_id: String) -> void:
+	var group: String = MARKET_ITEMS.get(item_id, {}).get("group", "")
+	if group in ["keyboard", "mouse", "desk"]:
+		for other in placed_items.duplicate():
+			if MARKET_ITEMS.get(other, {}).get("group", "") == group:
+				placed_items.erase(other)
+
+
+## Which keyboard / mouse is on the desk ("" = the standard one).
+func placed_in_group(group: String) -> String:
+	for id in placed_items:
+		if MARKET_ITEMS.get(id, {}).get("group", "") == group:
+			return id
+	return ""
 
 
 ## Removes an accessory from the desk. You still own it and can place it again from the Market.
@@ -541,6 +898,8 @@ func load_progress() -> bool:
 	placed_items.assign(data.get("placed_items", []))
 	play_time = float(data.get("play_time", 0.0))
 	seen_tutorials.assign(data.get("seen_tutorials", []))
+	items_changed.emit()
+	money_changed.emit(money_cents)
 	return true
 
 
@@ -548,6 +907,8 @@ func new_game() -> void:
 	reset()
 	show_rules_on_start = true
 	save_progress()
+	items_changed.emit()
+	money_changed.emit(money_cents)
 
 
 func continue_game() -> bool:
@@ -569,4 +930,12 @@ func reset() -> void:
 	play_time = 0.0
 	_autosave_in = AUTOSAVE_EVERY
 	next_ticket_in = FIRST_TICKET_DELAY
+	shift = Shift.OFF
+	shift_time = 0.0
+	emails.clear()
+	game_invite = ""
+	game_invite_changed.emit()
+	_mail_bag.clear()
+	next_email_in = EMAIL_FIRST
 	_next_id = 1001
+	shift_changed.emit()
