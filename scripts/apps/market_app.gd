@@ -54,12 +54,17 @@ func _ready() -> void:
 	list.add_child(albums)
 	for album_id in Game.ALBUMS:
 		albums.add_child(_album_card(album_id))
-	list.add_child(UI.label("Desk accessories", 17))
-	list.add_child(UI.label("They appear on your desk. Click one there to put it away.", 12, UI.TEXT_MUTED))
-	var grid := _grid()
-	list.add_child(grid)
-	for item_id in Game.MARKET_ITEMS:
-		grid.add_child(_item_card(item_id))
+	for section in [["", "Desk accessories", "They appear on your desk. Click one there to put it away."],
+			["keyboard", "Keyboards", "Only one keyboard on the desk at a time: placing one puts the other away."],
+			["mouse", "Mice", "Only one mouse at a time, too."],
+			["monitor", "Monitor add-ons", "They clip onto your monitor's frame."]]:
+		list.add_child(UI.label(section[1], 17))
+		list.add_child(UI.label(section[2], 12, UI.TEXT_MUTED))
+		var grid := _grid()
+		list.add_child(grid)
+		for item_id in Game.MARKET_ITEMS:
+			if Game.MARKET_ITEMS[item_id].get("group", "") == section[0]:
+				grid.add_child(_item_card(item_id))
 
 	_status = UI.label("", 13)
 	v.add_child(_status)

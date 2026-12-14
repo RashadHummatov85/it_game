@@ -335,7 +335,7 @@ func _ready() -> void:
 	_check(Game.MARKET_ITEMS.size() >= 6, "at least 6 market items")
 	for item_id in Game.MARKET_ITEMS:
 		var view = DeskItems.make_view(item_id)
-		_check(view != null and (DeskItems.SPOTS.has(item_id) or item_id in ["monitor2", "rgb_keyboard", "rgb_mouse"]), "%s has a picture and a desk spot" % item_id)
+		_check(view != null and (DeskItems.SPOTS.has(item_id) or item_id == "monitor2" or Game.MARKET_ITEMS[item_id].get("group", "") in ["keyboard", "mouse"]), "%s has a picture and a desk spot" % item_id)
 		view.free()
 
 	# Second monitor: free in the Market, adds a screen you can look at and move windows to.
@@ -534,6 +534,14 @@ func _ready() -> void:
 		arc.step(1.0 / 30.0)
 	_check(arc.score > 0 or arc.lives < 3, "player moves and eats packets")
 	screen.close_app("arcade")
+	Game.buy_item("kb_retro")
+	Game.buy_item("mouse_trackball")
+	Game.buy_item("mouse_slim")
+	_check(Game.placed_in_group("keyboard") == "kb_retro" and Game.placed_in_group("mouse") == "mouse_slim" and not Game.placed_items.has("mouse_trackball"), "one keyboard and one mouse on the desk")
+	Game.buy_item("mon_webcam")
+	Game.buy_item("mon_sticky")
+	await get_tree().process_frame
+	_check(main.desk_items.views.has("mon_webcam") and main.desk_items.views.has("mon_sticky"), "monitor add-ons show on the monitor")
 	_check(Game.price_of("rgb_keyboard") == 0.0 and Game.buy_item("rgb_keyboard") == "" and Game.placed_items.has("rgb_mouse") == false, "RGB keyboard is free while developing")
 
 	print("SMOKE TEST: %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))

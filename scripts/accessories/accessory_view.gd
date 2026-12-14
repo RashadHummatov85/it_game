@@ -10,8 +10,10 @@ const SIZES := {
 	"bookshelf": Vector2(150, 100),
 	"headphones": Vector2(170, 80),
 	"monitor2": Vector2(150, 110),
-	"rgb_keyboard": Vector2(170, 64),
-	"rgb_mouse": Vector2(70, 90),
+	"mon_webcam": Vector2(44, 24),
+	"mon_lightbar": Vector2(300, 70),
+	"mon_figure": Vector2(54, 70),
+	"mon_sticky": Vector2(48, 78),
 }
 
 var kind := ""
@@ -29,7 +31,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if kind in ["clock", "duck", "rgb_keyboard", "rgb_mouse"]:
+	if kind in ["clock", "duck", "mon_webcam", "mon_figure"]:
 		queue_redraw()
 
 
@@ -49,10 +51,14 @@ func _draw() -> void:
 			_draw_bookshelf()
 		"headphones":
 			_draw_headphones()
-		"rgb_keyboard":
-			_draw_rgb_keyboard()
-		"rgb_mouse":
-			_draw_rgb_mouse()
+		"mon_webcam":
+			_draw_webcam()
+		"mon_lightbar":
+			_draw_lightbar()
+		"mon_figure":
+			_draw_figure()
+		"mon_sticky":
+			_draw_sticky()
 
 
 func _ellipse(c: Vector2, r: Vector2, color: Color, rot := 0.0) -> void:
@@ -198,22 +204,51 @@ static func rgb_at(x: float, t: float) -> Color:
 	return Color.from_hsv(fposmod(x - t * 0.25, 1.0), 0.75, 1.0)
 
 
-## Market picture of the RGB keyboard: dark case, keys glowing in a moving rainbow.
-func _draw_rgb_keyboard() -> void:
-	_rrect(Rect2(4, 10, 162, 50), 6, Color("#101114"))
-	for r in 4:
-		for c in 13:
-			var x := 10.0 + c * 12.0
-			var col := rgb_at(c / 13.0 + r * 0.03, _t)
-			_rrect(Rect2(x, 16 + r * 10.5, 10, 8), 2, col.darkened(0.35))
-			_rrect(Rect2(x + 1, 16 + r * 10.5, 8, 6), 2, col)
-	draw_line(Vector2(8, 60), Vector2(162, 60), rgb_at(0.0, _t * 0.5), 2)
+## Webcam clipped on top of the monitor. Its little light blinks now and then.
+func _draw_webcam() -> void:
+	_rrect(Rect2(2, 2, 40, 16), 7, Color("#1b1c1f"))
+	draw_circle(Vector2(22, 10), 6, Color("#2d3036"))
+	draw_circle(Vector2(22, 10), 3.5, Color("#0b1a33"))
+	draw_circle(Vector2(20.5, 8.5), 1.2, Color(1, 1, 1, 0.6))
+	draw_circle(Vector2(34, 10), 1.6, Color("#34a853") if fmod(_t, 3.0) < 2.6 else Color("#1b1c1f"))
+	_rrect(Rect2(14, 16, 16, 7), 2, Color("#141518"))
 
 
-## Market picture of the RGB mouse: glowing strip and wheel.
-func _draw_rgb_mouse() -> void:
-	_ellipse(Vector2(35, 48), Vector2(24, 36), rgb_at(0.0, _t).darkened(0.2))
-	_ellipse(Vector2(35, 48), Vector2(21, 33), Color("#141518"))
-	draw_line(Vector2(35, 14), Vector2(35, 40), Color("#000000"), 2)
-	_rrect(Rect2(32, 20, 6, 12), 3, rgb_at(0.3, _t))
-	_ellipse(Vector2(35, 70), Vector2(8, 4), rgb_at(0.6, _t))
+## Light bar lamp on top of the screen, with a soft cone of light below it.
+func _draw_lightbar() -> void:
+	for i in 8:
+		var a := 0.05 - i * 0.006
+		draw_colored_polygon(PackedVector2Array([Vector2(30 - i * 6, 14), Vector2(270 + i * 6, 14),
+			Vector2(285 + i * 6, 30 + i * 5), Vector2(15 - i * 6, 30 + i * 5)]), Color(1.0, 0.95, 0.8, a))
+	_rrect(Rect2(20, 4, 260, 11), 5, Color("#2a2c30"))
+	_rrect(Rect2(26, 12, 248, 3), 1, Color("#fff4d6"))
+	_rrect(Rect2(262, 6, 10, 7), 2, Color("#3c4048"))
+
+
+## A tiny robot hanging on to the side of the monitor, swinging its legs.
+func _draw_figure() -> void:
+	var swing := sin(_t * 2.2) * 3.0
+	draw_line(Vector2(20, 46), Vector2(16 + swing, 64), Color("#7a8290"), 3)
+	draw_line(Vector2(32, 46), Vector2(36 + swing, 64), Color("#7a8290"), 3)
+	_rrect(Rect2(10, 22, 32, 26), 6, Color("#4dabf7"))
+	_rrect(Rect2(14, 2, 24, 22), 6, Color("#74c0fc"))
+	draw_circle(Vector2(21, 13), 3, Color.WHITE)
+	draw_circle(Vector2(31, 13), 3, Color.WHITE)
+	draw_circle(Vector2(21.5, 13.5), 1.4, Color("#111"))
+	draw_circle(Vector2(31.5, 13.5), 1.4, Color("#111"))
+	draw_line(Vector2(42, 28), Vector2(50, 24), Color("#7a8290"), 3)  # Arm holding the monitor edge.
+	draw_line(Vector2(10, 28), Vector2(4, 36), Color("#7a8290"), 3)
+	draw_circle(Vector2(26, 0), 2.5, Color("#ffe066"))
+
+
+## Three sticky notes on the monitor's edge.
+func _draw_sticky() -> void:
+	var notes := [[Vector2(4, 4), Color("#fff176"), -0.08, "call HR"], [Vector2(8, 28), Color("#ffab91"), 0.06, "lunch!"], [Vector2(2, 52), Color("#a5d6a7"), -0.03, "backup"]]
+	var f := ThemeDB.fallback_font
+	var off := (size - base_size(kind) * art_scale) / 2.0
+	for n in notes:
+		draw_set_transform(off + (n[0] + Vector2(20, 12)) * art_scale, n[2], Vector2(art_scale, art_scale))
+		_rrect(Rect2(-20, -12, 40, 24), 1, n[1])
+		draw_rect(Rect2(-20, -12, 40, 5), Color(0, 0, 0, 0.06))
+		draw_string(f, Vector2(-17, 6), n[3], HORIZONTAL_ALIGNMENT_LEFT, 36, 9, Color("#4a4a4a"))
+	draw_set_transform(off, 0.0, Vector2(art_scale, art_scale))

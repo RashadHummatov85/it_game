@@ -1,4 +1,4 @@
-## Draws the room (with an office window), desk, monitor frame, keyboard, mug and the little cactus.
+## Draws the room (with an office window), desk, monitor frame, keyboard, mouse and the little cactus.
 ## Everything is simple shapes drawn in code, so there are no image files yet.
 extends Control
 
@@ -10,6 +10,10 @@ const BEZEL := 14.0
 const DESK_TOP := 596.0
 
 var _t := 0.0
+## Market previews (gear_preview.gd) force a keyboard / mouse look instead of the desk's.
+var use_force := false
+var force_kb := ""
+var force_mouse := ""
 
 
 func _process(delta: float) -> void:
@@ -22,7 +26,6 @@ func _draw() -> void:
 	_draw_desk()
 	_draw_monitor()
 	_draw_keyboard_and_mouse()
-	_draw_mug(Vector2(92, 640))
 	_draw_cactus(Vector2(1185, 676))
 
 
@@ -157,86 +160,146 @@ func _kb_quad(u0: float, v0: float, u1: float, v1: float) -> PackedVector2Array:
 	return PackedVector2Array([_kb_point(u0, v0), _kb_point(u1, v0), _kb_point(u1, v1), _kb_point(u0, v1)])
 
 
+## Keyboard looks from the Market. "" is the standard dark keyboard.
+const KB_STYLES := {
+	"": {"case": "#16181b", "case2": "#25282c", "side": "#1f2226", "top": "#3a3e45", "accent": "#2f5fb3", "segs": [[0.0, 1.0]]},
+	"rgb_keyboard": {"case": "#0d0e10", "case2": "#151619", "side": "", "top": "", "accent": "", "segs": [[0.0, 1.0]]},
+	"kb_retro": {"case": "#a8977a", "case2": "#d9cdb4", "side": "#8c7b60", "top": "#f3ecda", "accent": "#c8553d", "segs": [[0.0, 1.0]], "round": true},
+	"kb_compact": {"case": "#d7d9de", "case2": "#f4f4f6", "side": "#c9ccd3", "top": "", "accent": "#f28ab2", "segs": [[0.14, 0.86]]},
+	"kb_split": {"case": "#2b2d31", "case2": "#3a3d42", "side": "#26282c", "top": "#55595f", "accent": "#20c4b0", "segs": [[0.0, 0.46], [0.54, 1.0]], "rests": true},
+}
+const PASTELS := ["#a8e6cf", "#d5c6f7", "#ffd3b6", "#ffaaa5", "#bfe3ff", "#fff1a8"]
+
+
+## Maps a key position (0..1 across the normal keyboard) onto this style's case piece(s).
+func _kb_map(u: float, segs: Array) -> Vector2:  # x = mapped u, y = segment index
+	if segs.size() == 1:
+		return Vector2(segs[0][0] + u * (segs[0][1] - segs[0][0]), 0)
+	var i := 0 if u < 0.5 else 1
+	var lu := u * 2.0 if i == 0 else (u - 0.5) * 2.0
+	return Vector2(segs[i][0] + lu * (segs[i][1] - segs[i][0]), i)
+
+
 func _draw_keyboard_and_mouse() -> void:
-	var rgb_kb: bool = Game.placed_items.has("rgb_keyboard")
-	var rgb_mouse: bool = Game.placed_items.has("rgb_mouse")
-	# Soft shadow, then the case with a front lip.
+	var kb_id: String = force_kb if use_force else Game.placed_in_group("keyboard")
+	var st: Dictionary = KB_STYLES.get(kb_id, KB_STYLES[""])
+	var segs: Array = st["segs"]
+	var rgb_kb := kb_id == "rgb_keyboard"
+	# Soft shadow, then the case piece(s).
 	_draw_ellipse(Vector2(640, 712), Vector2(232, 9), Color(0, 0, 0, 0.25))
 	if rgb_kb:  # Glow on the desk under the keyboard.
 		for i in 3:
 			_draw_ellipse(Vector2(640, 708), Vector2(250 - i * 12, 14 - i * 3), AccessoryView.rgb_at(i * 0.1, _t) * Color(1, 1, 1, 0.12))
-	draw_colored_polygon(PackedVector2Array([KB_BACK_L + Vector2(-6, -4), KB_BACK_R + Vector2(6, -4),
-		KB_FRONT_R + Vector2(8, 8), KB_FRONT_L + Vector2(-8, 8)]), Color("#16181b"))
-	draw_colored_polygon(PackedVector2Array([KB_BACK_L + Vector2(-3, -2), KB_BACK_R + Vector2(3, -2),
-		KB_FRONT_R + Vector2(4, 2), KB_FRONT_L + Vector2(-4, 2)]), Color("#25282c"))
+	for seg in segs:
+		draw_colored_polygon(_kb_quad(seg[0] - 0.018, -0.07, seg[1] + 0.018, 1.1), Color(st["case"]))
+		draw_colored_polygon(_kb_quad(seg[0] - 0.01, -0.035, seg[1] + 0.01, 1.04), Color(st["case2"]))
+		if st.get("rests", false):  # Wooden palm rest in front of each half.
+			var a := _kb_point(seg[0] + 0.03, 1.12)
+			var b := _kb_point(seg[1] - 0.03, 1.12)
+			draw_colored_polygon(PackedVector2Array([a, b, b + Vector2(6, 9), a + Vector2(-6, 9)]), Color("#b07a45"))
 	# Keys.
-	var margin_u := 0.025
 	var rows := KB_ROWS.size()
 	for r in rows:
 		var v0 := 0.06 + r * (0.88 / rows)
 		var v1 := v0 + 0.88 / rows - 0.035
-		var u := margin_u
+		var u := 0.025
+		var k := 0
 		for key in KB_ROWS[r]:
-			var w: float = key[0] / 15.0 * (1.0 - margin_u * 2)
+			var w: float = key[0] / 15.0 * 0.95
 			var accent: bool = key[1] == "a"
-			var side := Color("#1f2226")
-			var top := Color("#3a3e45") if not accent else Color("#2f5fb3")
+			var top: Color
 			if rgb_kb:
 				top = AccessoryView.rgb_at(u * 0.8 + r * 0.04, _t)
-				side = top.darkened(0.6)
-			draw_colored_polygon(_kb_quad(u + 0.003, v0, u + w - 0.003, v1), side)
-			draw_colored_polygon(_kb_quad(u + 0.007, v0 + 0.01, u + w - 0.007, v1 - 0.07), top)
-			# Little shine on the top edge of each cap.
-			draw_line(_kb_point(u + 0.009, v0 + 0.02), _kb_point(u + w - 0.009, v0 + 0.02), Color(1, 1, 1, 0.08), 1)
+			elif kb_id == "kb_compact":
+				top = Color(st["accent"]) if accent else Color(PASTELS[(r + k / 4) % PASTELS.size()])
+			else:
+				top = Color(st["accent"]) if accent else Color(st["top"])
+			var side := top.darkened(0.6) if rgb_kb else (top.darkened(0.25) if kb_id == "kb_compact" else Color(st["side"]))
+			# A key that crosses the gap of a split keyboard is drawn in two parts (split space bar).
+			var parts := [[u, u + w]]
+			if segs.size() == 2 and u < 0.5 and u + w > 0.5:
+				parts = [[u, 0.4999], [0.5001, u + w]]
+			for part in parts:
+				var a0 := _kb_map(part[0], segs).x
+				var a1 := _kb_map(part[1], segs).x
+				if st.get("round", false):
+					var c := _kb_point((a0 + a1) / 2.0, (v0 + v1) / 2.0)
+					var rad := minf(_kb_point(a1, v0).x - _kb_point(a0, v0).x, 22.0) * 0.42
+					if part[1] - part[0] > 0.1:  # Long keys stay pill-shaped.
+						draw_colored_polygon(_kb_quad(a0 + 0.006, v0 + 0.02, a1 - 0.006, v1), side)
+						draw_colored_polygon(_kb_quad(a0 + 0.008, v0 + 0.03, a1 - 0.008, v1 - 0.08), top)
+					else:
+						draw_circle(c + Vector2(0, 2), rad, side)
+						draw_circle(c, rad, top)
+						draw_arc(c, rad, 0, TAU, 16, Color("#b8a888"), 1.0)
+				else:
+					draw_colored_polygon(_kb_quad(a0 + 0.003, v0, a1 - 0.003, v1), side)
+					draw_colored_polygon(_kb_quad(a0 + 0.007, v0 + 0.01, a1 - 0.007, v1 - 0.07), top)
+					draw_line(_kb_point(a0 + 0.009, v0 + 0.02), _kb_point(a1 - 0.009, v0 + 0.02), Color(1, 1, 1, 0.08), 1)
 			u += w
+			k += 1
 	# Status LEDs in the corner.
+	var led_u: float = segs[-1][1] - 0.07
 	for i in 3:
-		draw_circle(_kb_point(0.93 + i * 0.018, 0.025), 1.4, Color("#34a853") if i == 0 else Color("#3c4043"))
+		draw_circle(_kb_point(led_u + i * 0.018, 0.025), 1.4, Color("#34a853") if i == 0 else Color(0, 0, 0, 0.35))
+	if not use_force:
+		_draw_mouse(Game.placed_in_group("mouse"))
 
+
+func _draw_mouse(style: String) -> void:
 	# Mouse pad.
 	var pad := PackedVector2Array([Vector2(884, 630), Vector2(978, 630), Vector2(990, 712), Vector2(874, 712)])
 	draw_colored_polygon(pad, Color("#1e2a3a"))
 	draw_polyline(PackedVector2Array([pad[0], pad[1], pad[2], pad[3], pad[0]]), Color("#2f3f55"), 2)
-	# Cable going back behind the monitor.
-	var cable := PackedVector2Array()
-	for i in 16:
-		var k := i / 15.0
-		cable.append(Vector2(930 + sin(k * PI) * 18 - k * 60, 644 - k * 46))
-	draw_polyline(cable, Color("#16181b"), 3)
-	# Mouse body with a shadow, two buttons, scroll wheel and a shine.
 	var m := Vector2(930, 674)
-	_draw_ellipse(m + Vector2(3, 5), Vector2(20, 27), Color(0, 0, 0, 0.3))
-	if rgb_mouse:
-		_draw_ellipse(m + Vector2(0, 2), Vector2(27, 34), AccessoryView.rgb_at(0.0, _t) * Color(1, 1, 1, 0.25))
-		_draw_ellipse(m, Vector2(22, 30), AccessoryView.rgb_at(0.0, _t))
-	_draw_ellipse(m, Vector2(20, 28), Color("#16181b"))
-	_draw_ellipse(m + Vector2(0, -1), Vector2(18, 26), Color("#2b2e33"))
-	_draw_ellipse(m + Vector2(0, 8), Vector2(16, 17), Color("#24272b"))
-	draw_line(m + Vector2(0, -26), m + Vector2(0, -6), Color("#16181b"), 2)
-	draw_line(m + Vector2(-16, -6), m + Vector2(16, -6), Color(0, 0, 0, 0.35), 1.5)
-	_draw_rounded_rect(Rect2(m + Vector2(-2.5, -20), Vector2(5, 10)), 2, AccessoryView.rgb_at(0.3, _t) if rgb_mouse else Color("#5f6368"))
-	draw_line(m + Vector2(-2, -17), m + Vector2(2, -17), Color("#9aa0a6"), 1)
-	_draw_ellipse(m + Vector2(-8, -14), Vector2(4, 8), Color(1, 1, 1, 0.08))
-	if rgb_mouse:
-		draw_line(m + Vector2(-10, 20), m + Vector2(10, 20), AccessoryView.rgb_at(0.6, _t), 3)
-	else:
-		draw_circle(m + Vector2(0, 16), 1.5, Color("#1a73e8"))
-
-
-func _draw_mug(base: Vector2) -> void:
-	var body := Rect2(base.x - 30, base.y - 56, 60, 62)
-	# Handle.
-	draw_arc(Vector2(body.end.x + 2, body.position.y + 28), 15, -PI / 2, PI / 2, 16, Color("#d93025"), 7)
-	_draw_rounded_rect(body, 6, Color("#ea4335"))
-	draw_rect(Rect2(body.position.x, body.position.y, body.size.x, 8), Color("#c5221f"))
-	# Animated steam.
-	for i in 3:
-		var x := body.position.x + 14 + i * 16
-		var pts := PackedVector2Array()
-		for k in 10:
-			var y := body.position.y - 6 - k * 5
-			pts.append(Vector2(x + sin(_t * 2.0 + k * 0.6 + i) * 4, y))
-		draw_polyline(pts, Color(1, 1, 1, 0.25), 2)
+	if style != "mouse_slim":  # The slim mouse is wireless.
+		var cable := PackedVector2Array()
+		for i in 16:
+			var k := i / 15.0
+			cable.append(Vector2(930 + sin(k * PI) * 18 - k * 60, 644 - k * 46))
+		draw_polyline(cable, Color("#16181b"), 3)
+	match style:
+		"mouse_vertical":
+			# Tall "handshake" mouse seen from the front-left: a fin with thumb buttons.
+			_draw_ellipse(m + Vector2(4, 22), Vector2(24, 8), Color(0, 0, 0, 0.3))
+			draw_colored_polygon(PackedVector2Array([m + Vector2(-20, 24), m + Vector2(-14, -10), m + Vector2(-2, -30),
+				m + Vector2(14, -26), m + Vector2(22, 0), m + Vector2(22, 24)]), Color("#2b2e33"))
+			draw_colored_polygon(PackedVector2Array([m + Vector2(-2, -30), m + Vector2(14, -26), m + Vector2(22, 0),
+				m + Vector2(12, 2), m + Vector2(6, -22)]), Color("#3c4048"))
+			_draw_rounded_rect(Rect2(m + Vector2(-14, -2), Vector2(10, 5)), 2, Color("#5f6368"))
+			_draw_rounded_rect(Rect2(m + Vector2(-13, 6), Vector2(10, 5)), 2, Color("#5f6368"))
+			draw_circle(m + Vector2(12, 14), 2, Color("#1a73e8"))
+		"mouse_trackball":
+			_draw_ellipse(m + Vector2(3, 6), Vector2(26, 24), Color(0, 0, 0, 0.3))
+			_draw_ellipse(m, Vector2(26, 25), Color("#3a3d42"))
+			_draw_ellipse(m + Vector2(0, -2), Vector2(23, 22), Color("#4a4e55"))
+			draw_circle(m + Vector2(-3, 0), 14, Color("#b3261e"))
+			draw_circle(m + Vector2(-3, 0), 12, Color("#d93025"))
+			_draw_ellipse(m + Vector2(-8, -5), Vector2(4, 3), Color(1, 1, 1, 0.45))
+			_draw_rounded_rect(Rect2(m + Vector2(14, -14), Vector2(8, 12)), 3, Color("#2b2d31"))
+		"mouse_slim":
+			_draw_ellipse(m + Vector2(3, 5), Vector2(19, 27), Color(0, 0, 0, 0.25))
+			_draw_rounded_rect(Rect2(m - Vector2(18, 27), Vector2(36, 54)), 17, Color("#d5d7db"))
+			_draw_rounded_rect(Rect2(m - Vector2(17, 27), Vector2(34, 51)), 16, Color("#f8f9fa"))
+			_draw_ellipse(m + Vector2(-7, -14), Vector2(4, 9), Color(1, 1, 1, 0.9))
+		_:
+			var rgb := style == "rgb_mouse"
+			_draw_ellipse(m + Vector2(3, 5), Vector2(20, 27), Color(0, 0, 0, 0.3))
+			if rgb:
+				_draw_ellipse(m + Vector2(0, 2), Vector2(27, 34), AccessoryView.rgb_at(0.0, _t) * Color(1, 1, 1, 0.25))
+				_draw_ellipse(m, Vector2(22, 30), AccessoryView.rgb_at(0.0, _t))
+			_draw_ellipse(m, Vector2(20, 28), Color("#16181b"))
+			_draw_ellipse(m + Vector2(0, -1), Vector2(18, 26), Color("#2b2e33"))
+			_draw_ellipse(m + Vector2(0, 8), Vector2(16, 17), Color("#24272b"))
+			draw_line(m + Vector2(0, -26), m + Vector2(0, -6), Color("#16181b"), 2)
+			draw_line(m + Vector2(-16, -6), m + Vector2(16, -6), Color(0, 0, 0, 0.35), 1.5)
+			_draw_rounded_rect(Rect2(m + Vector2(-2.5, -20), Vector2(5, 10)), 2, AccessoryView.rgb_at(0.3, _t) if rgb else Color("#5f6368"))
+			draw_line(m + Vector2(-2, -17), m + Vector2(2, -17), Color("#9aa0a6"), 1)
+			_draw_ellipse(m + Vector2(-8, -14), Vector2(4, 8), Color(1, 1, 1, 0.08))
+			if rgb:
+				draw_line(m + Vector2(-10, 20), m + Vector2(10, 20), AccessoryView.rgb_at(0.6, _t), 3)
+			else:
+				draw_circle(m + Vector2(0, 16), 1.5, Color("#1a73e8"))
 
 
 func _draw_cactus(base: Vector2) -> void:

@@ -38,8 +38,20 @@ const MARKET_ITEMS := {
 	"clock": {"name": "Wall clock", "description": "Shows the real time. Ticks quietly.", "price": 30.0},
 	"bookshelf": {"name": "Book shelf", "description": "A little wall shelf with books and a plant.", "price": 45.0},
 	"monitor2": {"name": "Second monitor", "description": "A second screen to the right. Move the mouse to the right edge to look at it.", "price": 60.0},
-	"rgb_keyboard": {"name": "RGB keyboard", "description": "Your keyboard, but every key glows in a slow rainbow.", "price": 35.0},
-	"rgb_mouse": {"name": "RGB mouse", "description": "A gaming mouse with a glowing strip and wheel.", "price": 20.0},
+	# Keyboards and mice: only one of each on the desk (placing one puts the other away).
+	"rgb_keyboard": {"name": "RGB gaming keyboard", "description": "Mechanical keys glowing in a slow rainbow.", "price": 35.0, "group": "keyboard"},
+	"kb_retro": {"name": "Retro typewriter keyboard", "description": "Cream case, round clicky keys like an old typewriter.", "price": 30.0, "group": "keyboard"},
+	"kb_compact": {"name": "Compact pastel keyboard", "description": "A small white 60% board with mint, lilac and peach keys.", "price": 25.0, "group": "keyboard"},
+	"kb_split": {"name": "Split ergonomic keyboard", "description": "Two halves for straight wrists, with wooden palm rests.", "price": 40.0, "group": "keyboard"},
+	"rgb_mouse": {"name": "RGB gaming mouse", "description": "A gaming mouse with a glowing strip and wheel.", "price": 20.0, "group": "mouse"},
+	"mouse_vertical": {"name": "Vertical mouse", "description": "Tall ergonomic mouse you hold like a handshake.", "price": 18.0, "group": "mouse"},
+	"mouse_trackball": {"name": "Trackball", "description": "Roll the big red ball with your thumb. Very retro.", "price": 22.0, "group": "mouse"},
+	"mouse_slim": {"name": "Slim white mouse", "description": "Flat, white and silent, with a touch surface.", "price": 15.0, "group": "mouse"},
+	# Monitor add-ons: they clip onto the monitor's frame.
+	"mon_webcam": {"name": "Webcam", "description": "Clips on top of the monitor. The little light blinks.", "price": 12.0, "group": "monitor"},
+	"mon_lightbar": {"name": "Monitor light bar", "description": "A lamp on top of the screen that lights your desk.", "price": 28.0, "group": "monitor"},
+	"mon_figure": {"name": "Robot figure", "description": "A tiny robot hanging on the side of your monitor.", "price": 10.0, "group": "monitor"},
+	"mon_sticky": {"name": "Sticky notes", "description": "A few notes stuck to the monitor's edge.", "price": 3.0, "group": "monitor"},
 }
 ## While developing: everything in the Market costs 0. Set to false for the real prices above.
 var dev_free := true
@@ -755,6 +767,7 @@ func buy_item(item_id: String) -> String:
 	money_cents -= price
 	owned_items.append(item_id)
 	if MARKET_ITEMS.has(item_id):
+		_unplace_group(item_id)
 		placed_items.append(item_id)  # Albums go to the music player, not the desk.
 	money_changed.emit(money_cents)
 	items_changed.emit()
@@ -763,8 +776,26 @@ func buy_item(item_id: String) -> String:
 
 func place_item(item_id: String) -> void:
 	if owned_items.has(item_id) and not placed_items.has(item_id):
+		_unplace_group(item_id)
 		placed_items.append(item_id)
 		items_changed.emit()
+
+
+## Only one keyboard and one mouse at a time: placing one puts the other of its kind away.
+func _unplace_group(item_id: String) -> void:
+	var group: String = MARKET_ITEMS.get(item_id, {}).get("group", "")
+	if group in ["keyboard", "mouse"]:
+		for other in placed_items.duplicate():
+			if MARKET_ITEMS.get(other, {}).get("group", "") == group:
+				placed_items.erase(other)
+
+
+## Which keyboard / mouse is on the desk ("" = the standard one).
+func placed_in_group(group: String) -> String:
+	for id in placed_items:
+		if MARKET_ITEMS.get(id, {}).get("group", "") == group:
+			return id
+	return ""
 
 
 ## Removes an accessory from the desk. You still own it and can place it again from the Market.
